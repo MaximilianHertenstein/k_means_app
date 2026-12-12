@@ -3,6 +3,7 @@
   import { formatCoord } from './kmeans';
   import { clusterColor } from './palette';
   import AssignmentTable from './AssignmentTable.svelte';
+  import ClusterMembership from './ClusterMembership.svelte';
   import UpdateDetails from './UpdateDetails.svelte';
 
   interface Props {
@@ -98,6 +99,8 @@
             <h3>Iteration {pending.iteration}: Zuordnung</h3>
             <span class="step-tag">aktueller Schritt</span>
           </div>
+          <ClusterMembership points={points} centers={pending.centers} assignments={pending.assignments} />
+          <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
           <AssignmentTable result={pending} label={`Abstandstabelle Iteration ${pending.iteration}`} />
           <p class="step-note">
             Die Mittelpunkte sind in diesem Schritt noch nicht neu berechnet. Der nächste Schritt bildet die
@@ -124,6 +127,12 @@
           <div class="iteration-body">
             <div class="step-block">
               <h3>1. Zuordnung</h3>
+              <ClusterMembership
+                points={points}
+                centers={latest.assignment.centers}
+                assignments={latest.assignment.assignments}
+              />
+              <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
               <AssignmentTable
                 result={latest.assignment}
                 label={`Abstandstabelle Iteration ${latest.number}`}
@@ -152,6 +161,12 @@
               <div class="iteration-body">
                 <div class="step-block">
                   <h3>1. Zuordnung</h3>
+                  <ClusterMembership
+                    points={points}
+                    centers={record.assignment.centers}
+                    assignments={record.assignment.assignments}
+                  />
+                  <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
                   <AssignmentTable
                     result={record.assignment}
                     label={`Abstandstabelle Iteration ${record.number}`}
@@ -325,7 +340,7 @@
     border: 1px solid var(--color-accent);
     border-radius: 2px;
     color: var(--color-accent);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .step-note {
@@ -401,7 +416,7 @@
     border-radius: 2px;
     color: var(--color-accent);
     font-family: var(--font-body);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .iteration-body {
@@ -410,6 +425,15 @@
 
   .iteration-body h3 {
     margin-bottom: var(--space-xs);
+    color: var(--color-ink-2);
+  }
+
+  .calculation-heading {
+    margin: var(--space-md) 0 var(--space-xs);
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    line-height: 1.25;
     color: var(--color-ink-2);
   }
 

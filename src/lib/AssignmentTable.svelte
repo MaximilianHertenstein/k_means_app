@@ -2,6 +2,8 @@
   import type { AssignmentResult, DistanceCell } from './kmeans';
   import { formatCoord, formatNumber } from './kmeans';
   import { clusterColor } from './palette';
+  import MathFormula from './MathFormula.svelte';
+  import { distanceFormulaTex } from './tex';
 
   interface Props {
     result: AssignmentResult;
@@ -23,13 +25,7 @@
 </script>
 
 <p class="formula-note">
-  {#if (result.centers[0]?.length ?? 0) === 1}
-    d²(p, c) = (p<sub>1</sub> − c<sub>1</sub>)²
-  {:else if (result.centers[0]?.length ?? 0) === 2}
-    d²(p, c) = (p<sub>1</sub> − c<sub>1</sub>)² + (p<sub>2</sub> − c<sub>2</sub>)²
-  {:else}
-    d²(p, c) = (p<sub>1</sub> − c<sub>1</sub>)² + … + (p<sub>{result.centers[0]?.length ?? 0}</sub> − c<sub>{result.centers[0]?.length ?? 0}</sub>)²
-  {/if}
+  <MathFormula tex={distanceFormulaTex(result.centers[0]?.length ?? 1)} />
   <span class="formula-caption">Der kleinste Wert bestimmt das Cluster.</span>
 </p>
 
@@ -96,16 +92,16 @@
 <style>
   .formula-note {
     margin-bottom: var(--space-sm);
-    font-family: var(--font-outlier);
-    font-size: var(--text-xs);
-    color: var(--color-ink-2);
     max-width: none;
+    color: var(--color-ink-2);
   }
 
   .formula-caption {
     display: block;
-    margin-top: var(--space-2xs);
+    margin-top: var(--space-3xs);
     font-family: var(--font-body);
+    font-size: var(--text-xs);
+    line-height: 1.4;
     color: var(--color-muted);
   }
 
@@ -125,9 +121,9 @@
     border-collapse: separate;
     border-spacing: 0;
     font-family: var(--font-outlier);
-    font-size: var(--text-xs);
+    font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
-    line-height: 1.35;
+    line-height: 1.4;
   }
 
   thead th {
@@ -153,7 +149,7 @@
     margin-top: var(--space-3xs);
     color: var(--color-muted);
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .swatch {
@@ -194,7 +190,7 @@
     display: block;
     margin-top: var(--space-3xs);
     color: var(--color-muted);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   td {
@@ -230,7 +226,7 @@
     border: 1px solid var(--color-rule-2);
     border-radius: 2px;
     font-family: var(--font-body);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.4;
     color: var(--color-ink-2);
   }

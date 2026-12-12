@@ -22,7 +22,7 @@ npm run preview
 
 ## Funktionen
 
-- Dimension von 1 bis 5 einstellen.
+- Startet mit einem 1D-Beispiel; Dimension von 1 bis 5 einstellbar.
 - Datenpunkte komfortabel in einer Tabelle eingeben; k muss kleiner als die Anzahl der Punkte sein.
 - Startmittelpunkte auf drei Wegen festlegen:
   - erste k Datenpunkte,
@@ -35,7 +35,8 @@ npm run preview
 - Vollständiges Rechenprotokoll:
   - quadrierter euklidischer Abstand jedes Punktes zu jedem Cluster mit ausgeschriebener Rechnung,
   - kleinster Abstand und daraus folgende Zuordnung,
-  - Mittelwertbildung pro Cluster und Dimension,
+  - explizite Übersicht, welche Punkte zu welchem Cluster gehören,
+  - Mittelwertbildung pro Cluster und Dimension als LaTeX-Bruch (KaTeX),
   - Vergleich alter und neuer Mittelpunkte sowie Konvergenzhinweis.
 - Visualisierung für 1D und 2D mit Achsen, Cluster-Regionen, Mittelpunkten und Zuordnungslinien. Höhere Dimensionen werden als Vektoren und im Protokoll dargestellt.
 
@@ -48,7 +49,7 @@ npm run preview
 
 ## Technik
 
-Svelte 5 mit TypeScript und Vite, Node.js 24. Die Schriften Hanken Grotesk, Newsreader und IBM Plex Mono werden über Fontsource lokal ausgeliefert. Es gibt kein Backend.
+Svelte 5 mit TypeScript und Vite, Node.js 24. Formeln werden mit KaTeX als LaTeX gesetzt. Die Schriften Hanken Grotesk, Newsreader und IBM Plex Mono werden über Fontsource lokal ausgeliefert. Es gibt kein Backend.
 
 ## Deployment auf GitHub Pages
 

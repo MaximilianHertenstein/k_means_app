@@ -646,14 +646,14 @@
   .point-label,
   .center-label {
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     fill: var(--color-muted);
   }
 
   .axis-title {
     font-family: var(--font-body);
-    font-size: 13px;
+    font-size: 14px;
     font-style: normal;
     fill: var(--color-muted);
   }
@@ -680,7 +680,7 @@
     stroke: var(--color-sheet);
     stroke-width: 3px;
     stroke-linejoin: round;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .connection-line {

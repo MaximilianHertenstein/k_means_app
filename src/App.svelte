@@ -19,8 +19,10 @@
     type Point,
   } from './lib/kmeans';
   import { clusterColor } from './lib/palette';
+  import MathFormula from './lib/MathFormula.svelte';
   import Plot from './lib/Plot.svelte';
   import Protocol from './lib/Protocol.svelte';
+  import { distanceFormulaTex } from './lib/tex';
 
   type Stage = 'setup' | 'init' | 'run' | 'done';
 
@@ -84,8 +86,8 @@
   }
 
   let stage = $state<Stage>('setup');
-  let dimension = $state<number>(2);
-  let pointsDraft = $state<string[][]>(exampleDrafts(2));
+  let dimension = $state<number>(1);
+  let pointsDraft = $state<string[][]>(exampleDrafts(1));
   let kDraft = $state<string>('3');
   let setupAttempted = $state(false);
   let setupError = $state('');
@@ -121,7 +123,6 @@
         },
   );
   const protocolCenters = $derived(stage === 'init' ? centers : startCenters);
-  const memberCounts = $derived(clusterMembers(assignments, centers.length).map((members) => members.length));
   const ghostCenters = $derived(
     stage === 'run' && pending === null && latest && !latest.update.converged
       ? latest.update.centersBefore
@@ -142,6 +143,9 @@
   const plotEditable = $derived(stage === 'init');
   const showConnections = $derived(stage === 'run' && pending !== null);
   const plotIteration = $derived(pending ? pending.iteration : latest ? latest.number : 0);
+  const plotMembers = $derived(clusterMembers(plotAssignments, plotCenters.length));
+  const memberCounts = $derived(plotMembers.map((members) => members.length));
+  const meanFormulaTex = 'c = \\frac{1}{|S|} \\sum_{p \\in S} p';
   const phaseText = $derived.by(() => {
     if (stage === 'setup') return 'Daten und k festlegen';
     if (stage === 'init') return 'Initialisierung';
@@ -363,6 +367,13 @@
     centerError = '';
   }
 
+  function goToStart(event: MouseEvent) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    resetToSetup();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
   function delay(milliseconds: number) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
@@ -407,8 +418,10 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <h1>K-Means-Werkstatt</h1>
-        <p class="brand-sub">Daten, Startwerte und jede Iteration nachvollziehen.</p>
+        <a class="brand-link" href="./" aria-label="Zum Start der K-Means-Werkstatt" onclick={goToStart}>
+          <h1>K-Means-Werkstatt</h1>
+          <p class="brand-sub">Daten, Startwerte und jede Iteration nachvollziehen.</p>
+        </a>
       </div>
 
       <nav class="phase-nav" aria-label="Fortschritt">
@@ -639,13 +652,15 @@
                 </li>
               </ol>
 
-              <p class="formula-hint">
+              <div class="formula-hint">
                 {#if pending}
-                  c = (1 / |S|) · Σ p für alle Punkte p in Cluster S
+                  <span class="formula-line"><MathFormula tex={meanFormulaTex} /></span>
+                  <span class="formula-explanation">für alle Punkte p in Cluster S</span>
                 {:else}
-                  d²(p, c) = (p₁ − c₁)² + … + (p<sub>n</sub> − c<sub>n</sub>)²
+                  <span class="formula-line"><MathFormula tex={distanceFormulaTex(dimension)} /></span>
+                  <span class="formula-explanation">Summe der quadrierten Differenzen pro Dimension</span>
                 {/if}
-              </p>
+              </div>
 
               <div class="rail-actions">
                 {#if pending}
@@ -746,6 +761,18 @@
                   <span class="legend-count">
                     {plotAssignments ? `${memberCounts[centerIndex]} ${memberCounts[centerIndex] === 1 ? 'Punkt' : 'Punkte'}` : 'Startwert'}
                   </span>
+                  {#if plotAssignments}
+                    <span class="legend-members">
+                      <span class="legend-members-label">Punkte:</span>
+                      {#if plotMembers[centerIndex].length === 0}
+                        keine
+                      {:else}
+                        {#each plotMembers[centerIndex] as pointIndex, memberIndex}
+                          P{pointIndex + 1}{#if memberIndex < plotMembers[centerIndex].length - 1}, {/if}
+                        {/each}
+                      {/if}
+                    </span>
+                  {/if}
                 </div>
               {/each}
             </div>
@@ -834,6 +861,28 @@
     min-width: 0;
   }
 
+  .brand-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .brand-link h1 {
+    display: inline-block;
+  }
+
+  .brand-link:hover h1 {
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.14em;
+  }
+
+  .brand-link:focus-visible {
+    outline: 2px solid var(--color-sheet);
+    outline-offset: var(--space-2xs);
+  }
+
   h1 {
     max-width: none;
     font-size: var(--text-display-s);
@@ -876,7 +925,7 @@
 
   .phase-number {
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: color-mix(in oklab, var(--color-sheet) 55%, transparent);
   }
 
@@ -947,7 +996,7 @@
   .phase-status {
     max-width: 14ch;
     text-align: right;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.3;
     color: var(--color-accent);
   }
@@ -966,7 +1015,7 @@
   .coord-input,
   .center-input {
     min-width: 0;
-    height: 36px;
+    height: 40px;
     border: 1px solid var(--color-muted);
     border-radius: var(--radius-pill);
     background: var(--color-sheet);
@@ -1032,7 +1081,7 @@
     margin-top: var(--space-sm);
     padding: 0 var(--space-3xs) var(--space-2xs);
     border-bottom: var(--rule-hair) solid var(--color-rule);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
     font-family: var(--font-outlier);
   }
@@ -1045,7 +1094,22 @@
     max-height: 18rem;
     overflow-y: auto;
     overflow-x: hidden;
-    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+    scrollbar-color: var(--color-muted) var(--color-paper-3);
+  }
+
+  .points-list::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .points-list::-webkit-scrollbar-track {
+    background: var(--color-paper-3);
+  }
+
+  .points-list::-webkit-scrollbar-thumb {
+    background: var(--color-muted);
+    border: 2px solid var(--color-paper-3);
   }
 
   .point-row {
@@ -1055,7 +1119,7 @@
 
   .point-id {
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -1064,7 +1128,7 @@
     width: 100%;
     padding: 0 var(--space-2xs);
     text-align: right;
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
 
   .icon-btn {
@@ -1131,7 +1195,7 @@
 
   .k-range {
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -1148,7 +1212,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 36px;
+    min-height: 40px;
     padding: 0 var(--space-md);
     border: 1px solid var(--color-ink);
     border-radius: var(--radius-pill);
@@ -1209,11 +1273,11 @@
 
   .btn--text {
     position: relative;
-    min-height: 32px;
+    min-height: 36px;
     padding: 0;
     border-color: transparent;
     color: var(--color-ink-2);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     text-decoration: underline;
     text-decoration-color: var(--color-accent);
     text-decoration-thickness: 1px;
@@ -1223,7 +1287,7 @@
   .btn--text::before {
     content: "";
     position: absolute;
-    inset: -6px 0;
+    inset: -4px 0;
   }
 
   .btn--text:hover {
@@ -1237,10 +1301,10 @@
   }
 
   .btn--topbar {
-    min-height: 32px;
+    min-height: 36px;
     border-color: color-mix(in oklab, var(--color-sheet) 38%, transparent);
     color: var(--color-sheet);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .btn--topbar:hover {
@@ -1282,7 +1346,7 @@
   }
 
   .summary-list dt {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
   }
 
@@ -1322,7 +1386,7 @@
   .seg label {
     display: inline-flex;
     align-items: center;
-    min-height: 34px;
+    min-height: 40px;
     padding: 0 var(--space-sm);
     border: 1px solid var(--color-rule);
     background: transparent;
@@ -1394,7 +1458,7 @@
   .center-id {
     width: 1.7rem;
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--color-ink-2);
   }
@@ -1415,7 +1479,7 @@
 
   .center-origin {
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
   }
 
@@ -1462,12 +1526,12 @@
   .step-marker {
     display: inline-grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     border: 1px solid var(--color-rule);
     border-radius: 50%;
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
   }
 
@@ -1489,12 +1553,27 @@
 
   .formula-hint {
     margin-top: var(--space-sm);
-    padding: var(--space-xs) 0;
+    padding: var(--space-xs) 0 var(--space-xs) var(--space-sm);
     border-top: var(--rule-hair) solid var(--color-rule);
     border-bottom: var(--rule-hair) solid var(--color-rule);
-    font-family: var(--font-outlier);
-    font-size: 11px;
-    line-height: 1.5;
+    border-left: var(--rule-bar) solid var(--color-rule-2);
+    background: color-mix(in oklab, var(--color-paper-3) 18%, transparent);
+    color: var(--color-ink-2);
+  }
+
+  .formula-line {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    padding-block: var(--space-3xs);
+  }
+
+  .formula-explanation {
+    display: block;
+    margin-top: var(--space-3xs);
+    font-family: var(--font-body);
+    font-size: var(--text-xs);
+    line-height: 1.4;
     color: var(--color-muted);
   }
 
@@ -1565,8 +1644,8 @@
   }
 
   .check-control input {
-    width: 15px;
-    height: 15px;
+    width: 17px;
+    height: 17px;
     accent-color: var(--color-accent);
     cursor: pointer;
   }
@@ -1596,7 +1675,7 @@
 
   .legend-coord {
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-ink-2);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -1605,9 +1684,25 @@
   }
 
   .legend-count {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
     white-space: nowrap;
+  }
+
+  .legend-members {
+    grid-column: 1 / -1;
+    padding-top: var(--space-3xs);
+    font-family: var(--font-outlier);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-ink-2);
+    overflow-wrap: anywhere;
+  }
+
+  .legend-members-label {
+    margin-right: var(--space-3xs);
+    font-family: var(--font-body);
+    color: var(--color-muted);
   }
 
   .vector-view {
@@ -1653,7 +1748,7 @@
   .vector-name {
     min-width: 2rem;
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-ink-2);
   }
 
@@ -1693,6 +1788,12 @@
       position: static;
       max-height: none;
       overflow: visible;
+    }
+
+    .points-list {
+      max-height: none;
+      overflow-y: visible;
+      scrollbar-gutter: auto;
     }
   }
 
@@ -1739,7 +1840,7 @@
     }
 
     .coord-input {
-      font-size: 11px;
+      font-size: 12px;
     }
   }
 </style>

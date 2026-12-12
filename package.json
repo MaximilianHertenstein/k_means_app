@@ -21,7 +21,8 @@
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@fontsource-variable/newsreader": "^5.3.1",
-    "@fontsource/ibm-plex-mono": "^5.3.2"
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "katex": "^0.19.1"
   },
   "description": "Interaktives Übungswerkzeug für den k-means-Algorithmus",
   "engines": {

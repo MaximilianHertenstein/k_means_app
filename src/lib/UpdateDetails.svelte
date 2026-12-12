@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Point, UpdateResult } from './kmeans';
-  import { axisLabel, formatCoord, formatNumber } from './kmeans';
+  import { formatCoord } from './kmeans';
   import { clusterColor } from './palette';
+  import MathFormula from './MathFormula.svelte';
+  import { meanEquationTex } from './tex';
 
   interface Props {
     update: UpdateResult;
@@ -36,16 +38,17 @@
         </p>
 
         <div class="mean-formulas">
-          {#each calculation.sums as sum, dimensionIndex}
-            <div class="mean-line">
-              <span class="axis">{axisLabel(dimensionIndex)}</span>
-              <span class="equals">=</span>
-              <span class="sum">
-                ({calculation.memberIndices.map((pointIndex) => formatNumber(points[pointIndex][dimensionIndex])).join(' + ')})
-              </span>
-              <span class="divisor">/ {calculation.count}</span>
-              <span class="equals">=</span>
-              <span class="mean-value">{formatNumber(calculation.means[dimensionIndex])}</span>
+          {#each calculation.sums as _sum, dimensionIndex}
+            <div class="mean-equation">
+              <MathFormula
+                size="large"
+                tex={meanEquationTex(
+                  calculation.sums.length === 1 ? 'c' : `x_{${dimensionIndex + 1}}`,
+                  calculation.memberIndices.map((pointIndex) => points[pointIndex][dimensionIndex]),
+                  calculation.count,
+                  calculation.means[dimensionIndex],
+                )}
+              />
             </div>
           {/each}
         </div>
@@ -160,36 +163,13 @@
   .mean-formulas {
     margin-top: var(--space-xs);
     display: grid;
-    gap: 2px;
-  }
-
-  .mean-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
     gap: var(--space-2xs);
-    font-family: var(--font-outlier);
-    font-size: var(--text-xs);
-    color: var(--color-ink-2);
-    font-variant-numeric: tabular-nums;
   }
 
-  .axis {
-    min-width: 1.5rem;
-    color: var(--color-muted);
-  }
-
-  .equals {
-    color: var(--color-muted);
-  }
-
-  .sum {
-    color: var(--color-ink);
-  }
-
-  .mean-value {
-    font-weight: 500;
-    color: var(--color-ink);
+  .mean-equation {
+    max-width: 100%;
+    overflow-x: auto;
+    padding: var(--space-2xs) 0;
   }
 
   .block-foot {
@@ -210,7 +190,7 @@
     border: 1px solid var(--color-rule);
     border-radius: 2px;
     font-family: var(--font-body);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-muted);
   }
 
