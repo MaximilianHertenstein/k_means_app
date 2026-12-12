@@ -1,0 +1,54 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: Almanac (deal 1/3, seed svelte-learning-app-practice-ff58·b43528b1·2026-12-12·r0)
+ * nav: ink top bar with four-step progress · signature: live stage plus step-by-step distance protocol · states: setup, init, assign, update, converged, limit, empty, error
+ * axes: mid/grotesk-sans/chromatic-magenta · posture: restrained · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E5 S4 R5 V4 · weakest: H, the workbench gathers many panels; fixed by one stage column, one control rail and a single filled action per phase */
+@import url("./tokens.css");
+@import url("./base.css");
+
+:root {
+  --cluster-1: oklch(45% 0.18 350);
+  --cluster-2: oklch(46% 0.10 245);
+  --cluster-3: oklch(62% 0.13 80);
+  --cluster-4: oklch(48% 0.09 190);
+  --cluster-5: oklch(38% 0.11 305);
+  --cluster-6: oklch(54% 0.11 130);
+  --cluster-7: oklch(48% 0.14 30);
+  --cluster-8: oklch(55% 0.06 250);
+  --cluster-9: oklch(60% 0.13 15);
+  --cluster-10: oklch(66% 0.09 180);
+  --cluster-11: oklch(52% 0.12 290);
+  --cluster-12: oklch(45% 0.08 150);
+}
+
+html {
+  background: var(--color-paper);
+}
+
+body {
+  min-height: 100dvh;
+  font-optical-sizing: auto;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  color: var(--color-ink);
+}
+
+sub {
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+button,
+select,
+input {
+  font-synthesis: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}
