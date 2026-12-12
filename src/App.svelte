@@ -472,7 +472,7 @@
           <div class="points-head" style={`--dims: ${dimension}`}>
             <span>Punkt</span>
             {#each Array.from({ length: dimension }, (_, index) => index) as dimensionIndex}
-              <span class="coord-head">{axisLabel(dimensionIndex)}</span>
+              <span class="coord-head">{dimension === 1 ? 'x' : axisLabel(dimensionIndex)}</span>
             {/each}
             <span></span>
           </div>
@@ -489,7 +489,7 @@
                     autocomplete="off"
                     spellcheck="false"
                     bind:value={pointsDraft[rowIndex][dimensionIndex]}
-                    aria-label={`P${rowIndex + 1}, ${axisLabel(dimensionIndex)}`}
+                    aria-label={`P${rowIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
                     aria-invalid={setupAttempted && parseNumber(value) === null}
                   />
                 {/each}
@@ -606,7 +606,7 @@
                         autocomplete="off"
                         spellcheck="false"
                         value={formatInputNumber(value)}
-                        aria-label={`C${centerIndex + 1}, ${axisLabel(dimensionIndex)}`}
+                        aria-label={`C${centerIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
                         onchange={(event) => updateCenter(centerIndex, dimensionIndex, event.currentTarget.value, event.currentTarget)}
                       />
                     {/each}
@@ -658,7 +658,9 @@
                   <span class="formula-explanation">für alle Punkte p in Cluster S</span>
                 {:else}
                   <span class="formula-line"><MathFormula tex={distanceFormulaTex(dimension)} /></span>
-                  <span class="formula-explanation">Summe der quadrierten Differenzen pro Dimension</span>
+                  <span class="formula-explanation">
+                    {dimension === 1 ? 'Quadrat der Differenz' : 'Summe der quadrierten Differenzen pro Dimension'}
+                  </span>
                 {/if}
               </div>
 

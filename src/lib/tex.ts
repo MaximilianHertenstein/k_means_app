@@ -6,6 +6,8 @@ export function texNumber(value: number): string {
 
 export function distanceFormulaTex(dimension: number): string {
   const size = Math.max(1, dimension);
+  if (size === 1) return 'd^2(p,c) = (p - c)^2';
+
   const visible = Math.min(size, 3);
   const terms = Array.from(
     { length: visible },

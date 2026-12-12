@@ -485,7 +485,7 @@
         </text>
       {/each}
       <text x={margin.left + plotWidth} y={axisY1D + 44} class="axis-title" text-anchor="end">
-        {axisLabel(0)}
+        x
       </text>
     </g>
   {/if}
