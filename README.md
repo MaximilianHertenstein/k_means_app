@@ -53,16 +53,18 @@ Die App wird als statische Single-Page-Anwendung gebaut. Im Produktionsbuild ver
 Das lokale Git-Repository ist bereits angelegt und enthält den ersten Commit. Für die Veröffentlichung:
 
 1. Auf GitHub ein neues, leeres Repository anlegen (ohne README).
-2. Remote hinzufügen und den Branch `main` pushen:
+2. Im Repository unter **Settings → Pages → Build and deployment** als **Source** die Option **GitHub Actions** wählen.
+3. Remote hinzufügen und den Branch `main` pushen:
 
    ```bash
    git remote add origin https://github.com/<user>/<repo>.git
    git push -u origin main
    ```
 
-3. Im Repository unter **Settings → Pages → Build and deployment** als **Source** die Option **GitHub Actions** wählen.
 4. Der Workflow `.github/workflows/deploy.yml` läuft bei jedem Push auf `main` oder manuell über **Actions → Deploy to GitHub Pages → Run workflow**. Er installiert die Abhängigkeiten, prüft die Typen, baut die App und veröffentlicht `dist`.
 5. Die veröffentlichte URL steht anschließend im Deploy-Job und unter **Settings → Pages**.
+
+Falls Pages beim ersten Push noch nicht aktiviert war, den Workflow nach dem Umstellen der Source einmal über **Actions** manuell starten.
 
 Falls du den Quellcode ohne `.git`-Ordner weiterreichst, kann ein neues Repository so angelegt werden:
 
