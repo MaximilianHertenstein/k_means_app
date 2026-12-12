@@ -33,7 +33,7 @@
         <p class="members">
           <span class="members-label">Zugeordnet:</span>
           {#each calculation.memberIndices as pointIndex, index}
-            <span class="member">P{pointIndex + 1} <span class="mono">{formatCoord(points[pointIndex])}</span></span>{#if index < calculation.memberIndices.length - 1}<span class="comma">,</span>{/if}
+            <span class="member">P{pointIndex + 1} <span class="mono">{formatCoord(points[pointIndex])}</span></span>{#if index < calculation.memberIndices.length - 1}<span class="comma">,</span>{' '}{/if}
           {/each}
         </p>
 
@@ -86,9 +86,12 @@
 <style>
   .mean-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
   }
 
   .mean-block {
+    min-width: 0;
     padding: var(--space-sm) 0 var(--space-sm) var(--space-md);
     border-left: 2px solid var(--cluster);
     border-top: var(--rule-hair) solid var(--color-rule);
@@ -104,6 +107,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: var(--space-2xs) var(--space-sm);
+    min-width: 0;
   }
 
   h4 {
@@ -140,6 +144,7 @@
     font-size: var(--text-xs);
     color: var(--color-ink-2);
     line-height: 1.6;
+    overflow-wrap: anywhere;
   }
 
   .members-label {
@@ -163,13 +168,19 @@
   .mean-formulas {
     margin-top: var(--space-xs);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2xs);
+    min-width: 0;
   }
 
   .mean-equation {
+    width: 100%;
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
+    overscroll-behavior-inline: contain;
     padding: var(--space-2xs) 0;
+    scrollbar-width: thin;
   }
 
   .block-foot {

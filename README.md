@@ -1,6 +1,6 @@
 # K-Means-Werkstatt
 
-Interaktives Übungswerkzeug für den k-means-Algorithmus (Lloyd-Verfahren) mit Svelte 5. Datenpunkte, Startmittelpunkte und jede Iteration lassen sich Schritt für Schritt nachvollziehen.
+Interaktives Übungswerkzeug für den K-Means-Algorithmus (Lloyd-Verfahren) mit Svelte 5. Datenpunkte, Startmittelpunkte und jede Iteration lassen sich Schritt für Schritt nachvollziehen.
 
 **Live-Demo:** [maximilianhertenstein.github.io/k_means_app](https://maximilianhertenstein.github.io/k_means_app/)
 
@@ -23,15 +23,18 @@ npm run preview
 ## Funktionen
 
 - Startet mit einem 1D-Beispiel; Dimension von 1 bis 5 einstellbar.
-- Datenpunkte komfortabel in einer Tabelle eingeben; k muss kleiner als die Anzahl der Punkte sein.
+- Datenpunkte komfortabel in einer Tabelle eingeben, per Text einfügen oder einzeln ergänzen; k muss kleiner als die Anzahl der Punkte sein.
 - Startmittelpunkte auf drei Wegen festlegen:
   - erste k Datenpunkte,
-  - zufällig aus den Datenpunkten (ohne Zurücklegen),
+  - zufällig aus den Datenpunkten (ohne Zurücklegen, mit reproduzierbarem Seed),
   - manuell über Zahleneingaben oder Ziehen im Diagramm.
+- Schritt zurück, Rückgängig für Datenänderungen und Bestätigung vor dem Verwerfen eines Laufs.
+- Automatisches Speichern des Arbeitsstands im Browser; nach einem Reload geht der Lauf nicht verloren.
+- Begriffshilfe über „Hilfe“ im Kopfbereich.
 - Iterationen einzeln ausführen:
   1. Punkte dem nächstgelegenen Mittelpunkt zuordnen,
   2. Mittelpunkte als Mittelwert der zugeordneten Punkte neu berechnen.
-- Alternativ automatisch bis zur Konvergenz laufen lassen (höchstens 100 Iterationen).
+- Alternativ automatisch bis zur Konvergenz laufen lassen (höchstens 100 Iterationen, mit einstellbarem Tempo).
 - Vollständiges Rechenprotokoll:
   - quadrierter euklidischer Abstand jedes Punktes zu jedem Cluster mit ausgeschriebener Rechnung,
   - kleinster Abstand und daraus folgende Zuordnung,

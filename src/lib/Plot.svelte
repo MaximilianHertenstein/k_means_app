@@ -7,10 +7,12 @@
     dimension: number;
     points: Point[];
     centers: Point[];
+    regionCenters?: Point[] | null;
     assignments?: number[] | null;
     editable?: boolean;
     showRegions?: boolean;
     ghostCenters?: Point[] | null;
+    ghostLabel?: string;
     showConnections?: boolean;
     iteration?: number;
     onCenterMove?: (index: number, point: Point) => void;
@@ -20,10 +22,12 @@
     dimension,
     points,
     centers,
+    regionCenters = null,
     assignments = null,
     editable = false,
     showRegions = true,
     ghostCenters = null,
+    ghostLabel = 'alt',
     showConnections = false,
     iteration = 1,
     onCenterMove,
@@ -33,6 +37,7 @@
   let frameWidth = $state(0);
   let dragging = $state<number | null>(null);
   let frozenDomain = $state<{ x: [number, number]; y: [number, number] } | null>(null);
+  let nudgeAnnouncement = $state('');
 
   const isTwoDimensional = $derived(dimension === 2);
   const WIDTH = $derived(frameWidth > 0 ? Math.min(Math.max(frameWidth, 280), 1100) : 820);
@@ -190,6 +195,14 @@
     })),
   );
 
+  const regionSource = $derived(regionCenters && regionCenters.length > 0 ? regionCenters : centers);
+  const regionPositions = $derived(
+    regionSource.map((center) => ({
+      x: scaleX(center[0]),
+      y: isTwoDimensional ? scaleY(center[1]) : centerY1D,
+    })),
+  );
+
   const ghostPositions = $derived(
     (ghostCenters ?? []).map((center) => ({
       x: scaleX(center[0]),
@@ -245,10 +258,10 @@
   }
 
   const regions = $derived.by(() => {
-    if (!showRegions || centers.length === 0) return [];
+    if (!showRegions || regionPositions.length === 0) return [];
 
     if (!isTwoDimensional) {
-      const ordered = centerPositions
+      const ordered = regionPositions
         .map((position, index) => ({ x: position.x, index }))
         .sort((a, b) => a.x - b.x);
       return ordered.map((entry, orderedIndex) => {
@@ -259,26 +272,38 @@
         return {
           index: entry.index,
           path: `M ${left} ${margin.top} L ${right} ${margin.top} L ${right} ${height - margin.bottom} L ${left} ${height - margin.bottom} Z`,
+          label: {
+            x: Math.min(right - 18, Math.max(left + 18, (left + right) / 2)),
+            y: margin.top + 18,
+          },
         };
       });
     }
 
-    return centerPositions.map((center, index) => {
+    return regionPositions.map((center, index) => {
       let polygon: Vec[] = [
         { x: margin.left, y: margin.top },
         { x: margin.left + plotWidth, y: margin.top },
         { x: margin.left + plotWidth, y: margin.top + plotHeight },
         { x: margin.left, y: margin.top + plotHeight },
       ];
-      centerPositions.forEach((other, otherIndex) => {
+      regionPositions.forEach((other, otherIndex) => {
         if (otherIndex !== index) polygon = clipPolygon(polygon, center, other);
       });
-      if (polygon.length < 3) return { index, path: '' };
+      if (polygon.length < 3) return { index, path: '', label: null };
+      const centroid = polygon.reduce(
+        (sum, vertex) => ({ x: sum.x + vertex.x / polygon.length, y: sum.y + vertex.y / polygon.length }),
+        { x: 0, y: 0 },
+      );
       return {
         index,
         path: polygon
           .map((point, pointIndex) => `${pointIndex === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
           .join(' ') + ' Z',
+        label: {
+          x: Math.min(margin.left + plotWidth - 18, Math.max(margin.left + 18, centroid.x)),
+          y: Math.min(margin.top + plotHeight - 10, Math.max(margin.top + 22, centroid.y - 22)),
+        },
       };
     });
   });
@@ -340,20 +365,25 @@
 
   function nudgeCenter(event: KeyboardEvent, index: number) {
     if (!editable) return;
-    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
     if (!keys.includes(event.key)) return;
     event.preventDefault();
 
-    const stepX = (geometry.xAxis.max - geometry.xAxis.min) / 50;
-    const stepY = (geometry.yAxis.max - geometry.yAxis.min) / 50;
+    const multiplier = event.shiftKey ? 0.1 : 1;
+    const stepX = ((geometry.xAxis.max - geometry.xAxis.min) / 100) * multiplier;
+    const stepY = ((geometry.yAxis.max - geometry.yAxis.min) / 100) * multiplier;
     const point = [...centers[index]];
 
+    if (event.key === 'Home') point[0] = geometry.xAxis.min;
+    if (event.key === 'End') point[0] = geometry.xAxis.max;
     if (event.key === 'ArrowLeft') point[0] = Math.max(geometry.xAxis.min, point[0] - stepX);
     if (event.key === 'ArrowRight') point[0] = Math.min(geometry.xAxis.max, point[0] + stepX);
     if (isTwoDimensional && event.key === 'ArrowUp') point[1] = Math.min(geometry.yAxis.max, point[1] + stepY);
     if (isTwoDimensional && event.key === 'ArrowDown') point[1] = Math.max(geometry.yAxis.min, point[1] - stepY);
 
-    onCenterMove?.(index, point.map((value) => Math.round(value * 100) / 100));
+    const updated = point.map((value) => Math.round(value * 100) / 100);
+    nudgeAnnouncement = `${centerLabel(index)}: ${formatCoord(updated)}`;
+    onCenterMove?.(index, updated);
   }
 
   function centerLabel(index: number): string {
@@ -391,6 +421,16 @@
     {#each regions as region (region.index)}
       {#if region.path}
         <path d={region.path} fill={clusterColor(region.index)} fill-opacity="0.09" />
+      {/if}
+    {/each}
+  </g>
+
+  <g class="region-labels" aria-hidden="true">
+    {#each regions as region (region.index)}
+      {#if region.label}
+        <text x={region.label.x} y={region.label.y} class="region-label" text-anchor="middle">
+          C{region.index + 1}
+        </text>
       {/if}
     {/each}
   </g>
@@ -517,6 +557,14 @@
           class="ghost-line"
           marker-end="url(#plot-arrow)"
         />
+        <text
+          x={ghost.x}
+          y={ghost.y - 14}
+          class="ghost-label"
+          text-anchor="middle"
+        >
+          C{index + 1} {ghostLabel}
+        </text>
       {/if}
     {/each}
   </g>
@@ -536,7 +584,7 @@
         <circle
           cx={pointPositions[index].x}
           cy={pointPositions[index].y}
-          r="5"
+          r="6"
           class="point-dot"
         >
           <title>P{index + 1} {formatCoord(point)}</title>
@@ -586,24 +634,26 @@
           </title>
         </g>
 
-        {#if isTwoDimensional}
-          <text
-            x={centerPositions[index].x + 12}
-            y={centerPositions[index].y + 20}
-            class="center-label"
-            text-anchor="start"
-          >
-            {centerLabel(index)}
-          </text>
-        {:else}
-          <text
-            x={centerPositions[index].x}
-            y={centerY1D + 22}
-            class="center-label"
-            text-anchor="middle"
-          >
-            {centerLabel(index)}
-          </text>
+        {#if !compact}
+          {#if isTwoDimensional}
+            <text
+              x={centerPositions[index].x + 12}
+              y={centerPositions[index].y + 20}
+              class="center-label"
+              text-anchor="start"
+            >
+              {centerLabel(index)}
+            </text>
+          {:else}
+            <text
+              x={centerPositions[index].x}
+              y={centerY1D + 22}
+              class="center-label"
+              text-anchor="middle"
+            >
+              {centerLabel(index)}
+            </text>
+          {/if}
         {/if}
       </g>
     {/each}
@@ -611,9 +661,17 @@
 </svg>
 </div>
 
+<p class="visually-hidden" role="status" aria-live="polite">{nudgeAnnouncement}</p>
+
 {#if assignments && iteration > 0 && !showConnections}
   <p class="plot-caption">
-    Farben zeigen die Zuordnung aus Iteration {iteration}. Die Mittelpunkte stehen bereits an ihrer neuen Position.
+    {#if ghostCenters && ghostCenters.length > 0}
+      {ghostLabel === 'Start'
+        ? 'Gestrichelt: Startwerte. Rauten: Endwerte.'
+        : `Punkt- und Regionsfarben: Zuordnung aus Iteration ${iteration}. Gestrichelt: Mittelpunkte vorher.`}
+    {:else}
+      Farben: Zuordnung aus Iteration {iteration}.
+    {/if}
   </p>
 {/if}
 
@@ -664,8 +722,8 @@
 
   .point-dot {
     fill: var(--cluster);
-    stroke: var(--color-sheet);
-    stroke-width: 1.5;
+    stroke: color-mix(in oklab, var(--color-ink) 42%, var(--color-sheet));
+    stroke-width: 1;
   }
 
   .point-stem {
@@ -711,6 +769,28 @@
   .center-label {
     fill: var(--color-ink);
     font-weight: 500;
+    paint-order: stroke;
+    stroke: var(--color-sheet);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+  }
+
+  .region-label {
+    fill: var(--color-ink-2);
+    font-family: var(--font-body);
+    font-size: 12px;
+    font-weight: 500;
+    paint-order: stroke;
+    stroke: var(--color-sheet);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    opacity: 0.85;
+  }
+
+  .ghost-label {
+    fill: var(--color-muted);
+    font-family: var(--font-outlier);
+    font-size: 11px;
     paint-order: stroke;
     stroke: var(--color-sheet);
     stroke-width: 3px;

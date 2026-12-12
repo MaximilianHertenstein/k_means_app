@@ -9,6 +9,7 @@
   interface Props {
     stage: 'setup' | 'init' | 'run' | 'done';
     points: Point[];
+    totalPointCount: number;
     centers: Point[];
     init: InitInfo | null;
     pending: AssignmentResult | null;
@@ -21,6 +22,7 @@
   let {
     stage,
     points,
+    totalPointCount,
     centers,
     init,
     pending,
@@ -57,11 +59,15 @@
 <section class="panel protocol" aria-labelledby="protocol-title">
   <header class="panel-head">
     <div>
-      <h2 id="protocol-title">Rechenprotokoll</h2>
+      <h2 id="protocol-title" tabindex="-1">Rechenprotokoll</h2>
       <p class="panel-sub">Jeder Abstand und jeder neue Mittelpunkt als Rechnung.</p>
     </div>
     <p class="panel-meta">
-      <span>{points.length} Punkte</span>
+      <span>
+        {points.length === totalPointCount
+          ? `${points.length} Punkte`
+          : `${points.length} von ${totalPointCount} gültig`}
+      </span>
       <span>{clusterCount} Cluster</span>
       {#if history.length > 0}<span>{history.length} {history.length === 1 ? 'Iteration' : 'Iterationen'}</span>{/if}
     </p>
@@ -69,7 +75,7 @@
 
   {#if stage === 'setup'}
     <p class="empty-state">
-      Noch keine Berechnung. Lege in der Steuerung die Datenpunkte und k fest; danach erscheinen hier die
+      Noch keine Berechnung. Lege im Eingabebereich die Datenpunkte und k fest; danach erscheinen hier die
       Startwerte und die Abstandstabelle.
     </p>
   {:else if init}
@@ -88,7 +94,7 @@
         {/each}
       </div>
       {#if stage === 'init'}
-        <p class="init-note">Diese Werte lassen sich in der Steuerung oder direkt im Lageplan ändern.</p>
+        <p class="init-note">Diese Werte lassen sich im Eingabebereich oder direkt im Diagramm ändern.</p>
       {/if}
     </div>
 
@@ -191,6 +197,21 @@
               berechneten Mittelpunkte mit den vorherigen überein. Damit bleibt auch die Zuordnung stabil, und
               der Algorithmus stoppt.
             </p>
+            {#if history.length > 0}
+              <div class="final-centers">
+                <p class="final-centers-title">Startwerte → Endwerte</p>
+                <ul>
+                  {#each history[0].centersBefore as startCenter, centerIndex}
+                    <li>
+                      <span class="mono">C{centerIndex + 1}</span>
+                      <span class="mono">{formatCoord(startCenter)}</span>
+                      <span aria-hidden="true">→</span>
+                      <span class="mono">{formatCoord(latest?.update.newCenters[centerIndex] ?? startCenter)}</span>
+                    </li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
           </div>
         {:else if limitReached}
           <div class="notice" role="status">
@@ -228,6 +249,11 @@
     font-size: var(--text-section);
     line-height: 1.15;
     text-wrap: balance;
+  }
+
+  h2:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: var(--space-2xs);
   }
 
   .panel-sub {
@@ -337,9 +363,9 @@
 
   .step-tag {
     padding: var(--space-3xs) var(--space-2xs);
-    border: 1px solid var(--color-accent);
+    border: 1px solid var(--color-accent-2);
     border-radius: 2px;
-    color: var(--color-accent);
+    color: var(--color-accent-2);
     font-size: 12px;
   }
 
@@ -412,9 +438,9 @@
 
   .done-tag {
     padding: var(--space-3xs) var(--space-2xs);
-    border: 1px solid var(--color-accent);
+    border: 1px solid var(--color-accent-2);
     border-radius: 2px;
-    color: var(--color-accent);
+    color: var(--color-accent-2);
     font-family: var(--font-body);
     font-size: 12px;
   }
@@ -475,6 +501,35 @@
     max-width: 68ch;
     font-size: var(--text-sm);
     color: var(--color-ink-2);
+  }
+
+  .final-centers {
+    margin-top: var(--space-md);
+    padding-top: var(--space-sm);
+    border-top: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .final-centers-title {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+  }
+
+  .final-centers ul {
+    display: grid;
+    gap: var(--space-2xs);
+    margin: var(--space-xs) 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-xs);
+  }
+
+  .final-centers li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-xs);
   }
 
   @media (max-width: 60rem) {

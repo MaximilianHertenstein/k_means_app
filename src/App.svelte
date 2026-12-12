@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     MAX_ITERATIONS,
     assignPoints,
@@ -10,9 +10,10 @@
     countChangedAssignments,
     formatCoord,
     formatInputNumber,
-    formatNumber,
     parseNumber,
+    sameCenters,
     sampleIndices,
+    seededRandom,
     type AssignmentResult,
     type InitInfo,
     type IterationRecord,
@@ -26,10 +27,58 @@
 
   type Stage = 'setup' | 'init' | 'run' | 'done';
 
+  interface RunSnapshot {
+    centers: Point[];
+    pending: AssignmentResult | null;
+    assignments: number[] | null;
+    history: IterationRecord[];
+    iteration: number;
+    stage: Stage;
+    converged: boolean;
+    limitReached: boolean;
+  }
+
+  interface SetupUndo {
+    dimension: number;
+    pointsDraft: string[][];
+    kDraft: string;
+    message: string;
+  }
+
+  interface PersistedState {
+    version: 1;
+    dimension: number;
+    pointsDraft: string[][];
+    kDraft: string;
+    stage: Stage;
+    points: Point[];
+    k: number;
+    centers: Point[];
+    startCenters: Point[];
+    initMethod: 'first' | 'random' | 'manual';
+    initIndices: number[] | null;
+    iteration: number;
+    pending: AssignmentResult | null;
+    assignments: number[] | null;
+    history: IterationRecord[];
+    converged: boolean;
+    limitReached: boolean;
+    showRegions: boolean;
+    randomSeed: string;
+    autoSpeed: 'slow' | 'normal' | 'fast';
+  }
+
+  const STORAGE_KEY = 'k-means-werkstatt:v1';
   const DIMENSIONS = [1, 2, 3, 4, 5] as const;
+  const AUTO_DELAYS = {
+    slow: [900, 1050],
+    normal: [520, 640],
+    fast: [240, 300],
+  } as const;
+
   const EXAMPLES: Record<number, { points: number[][]; k: number }> = {
     1: {
-      points: [[1], [1.6], [2.4], [3.1], [7], [7.4], [8.2], [12.5], [13.1], [14]],
+      points: [[1], [7], [12.5], [1.6], [2.4], [3.1], [7.4], [8.2], [13.1], [14]],
       k: 3,
     },
     2: {
@@ -91,6 +140,11 @@
   let kDraft = $state<string>('3');
   let setupAttempted = $state(false);
   let setupError = $state('');
+  let setupErrorField = $state<{ row: number; dimensionIndex: number } | null>(null);
+  let setupErrorTarget = $state<'points' | 'k' | null>(null);
+  let setupUndo = $state<SetupUndo | null>(null);
+  let setupUndoTimer: ReturnType<typeof setTimeout> | undefined;
+  let pasteText = $state('');
 
   let points = $state<Point[]>([]);
   let k = $state(3);
@@ -99,6 +153,8 @@
   let initMethod = $state<'first' | 'random' | 'manual'>('first');
   let initIndices = $state<number[] | null>(null);
   let centerError = $state('');
+  let centerErrorIndex = $state<number | null>(null);
+  let randomSeed = $state('');
 
   let iteration = $state(1);
   let pending = $state<AssignmentResult | null>(null);
@@ -106,10 +162,14 @@
   let history = $state<IterationRecord[]>([]);
   let converged = $state(false);
   let limitReached = $state(false);
+  let runUndoStack = $state<RunSnapshot[]>([]);
 
   let autoRunning = $state(false);
   let autoToken = 0;
+  let autoSpeed = $state<'slow' | 'normal' | 'fast'>('normal');
   let showRegions = $state(true);
+  let hydrated = $state(false);
+  let helpDialog = $state<HTMLDialogElement | null>(null);
 
   const latest = $derived(history.length > 0 ? history[history.length - 1] : null);
   const currentStep = $derived(stage === 'setup' ? 1 : stage === 'init' ? 2 : stage === 'run' ? 3 : 4);
@@ -123,11 +183,20 @@
         },
   );
   const protocolCenters = $derived(stage === 'init' ? centers : startCenters);
-  const ghostCenters = $derived(
-    stage === 'run' && pending === null && latest && !latest.update.converged
-      ? latest.update.centersBefore
-      : null,
+  const ghostCenters = $derived.by(() => {
+    if (stage === 'run' && pending === null && latest && !latest.update.converged) {
+      return latest.update.centersBefore;
+    }
+    if (stage === 'done' && startCenters.length > 0 && !sameCenters(startCenters, centers)) {
+      return startCenters;
+    }
+    return null;
+  });
+  const ghostLabel = $derived(stage === 'done' ? 'Start' : 'vorher');
+  const staleAssignments = $derived(
+    (stage === 'run' || stage === 'done') && pending === null && latest !== null && !latest.update.converged,
   );
+  const regionCenters = $derived(staleAssignments && latest ? latest.update.centersBefore : null);
   const previewPoints = $derived.by(() => {
     const preview: Point[] = [];
     for (const row of pointsDraft) {
@@ -136,7 +205,10 @@
     }
     return preview;
   });
-  const plotPoints = $derived(stage === 'setup' ? previewPoints : points);
+  const draftHasInvalid = $derived(
+    pointsDraft.some((row) => row.some((value) => parseNumber(value) === null)),
+  );
+  const plotPoints = $derived(stage === 'setup' ? (draftHasInvalid ? [] : previewPoints) : points);
   const protocolPoints = $derived(stage === 'setup' ? previewPoints : points);
   const plotCenters = $derived(stage === 'setup' ? [] : centers);
   const plotAssignments = $derived(stage === 'run' || stage === 'done' ? assignments : null);
@@ -146,12 +218,68 @@
   const plotMembers = $derived(clusterMembers(plotAssignments, plotCenters.length));
   const memberCounts = $derived(plotMembers.map((members) => members.length));
   const meanFormulaTex = 'c = \\frac{1}{|S|} \\sum_{p \\in S} p';
+  const chartTitle = $derived(
+    dimension === 1 ? 'Zahlenstrahl' : dimension === 2 ? 'Streudiagramm' : 'Daten und Mittelpunkte',
+  );
   const phaseText = $derived.by(() => {
     if (stage === 'setup') return 'Daten und k festlegen';
-    if (stage === 'init') return 'Initialisierung';
+    if (stage === 'init') return 'Startwerte';
     if (stage === 'done') return converged ? 'Konvergiert' : 'Iterationsgrenze';
     return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
   });
+  const primaryLabel = $derived.by(() => {
+    if (stage === 'setup') return 'Startwerte festlegen';
+    if (stage === 'init') return 'Iteration starten';
+    if (stage === 'done') return 'Neue Startwerte';
+    return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
+  });
+  const primaryDisabled = $derived(stage === 'run' && autoRunning);
+  const railResult = $derived.by(() => {
+    if (stage === 'run') {
+      if (pending) {
+        const counts = clusterMembers(pending.assignments, pending.centers.length);
+        return counts
+          .map((members, index) => `C${index + 1}: ${members.length} ${members.length === 1 ? 'Punkt' : 'Punkte'}`)
+          .join(' · ');
+      }
+      if (latest) {
+        const changed = latest.update.calculations.filter((calculation) => !calculation.unchanged);
+        if (changed.length === 0) return 'Mittelpunkte unverändert.';
+        return changed
+          .map(
+            (calculation) =>
+              `C${calculation.clusterIndex + 1}: ${formatCoord(latest.centersBefore[calculation.clusterIndex])} → ${formatCoord(calculation.means)}`,
+          )
+          .join(' · ');
+      }
+    }
+    if (stage === 'done') {
+      return converged
+        ? `Konvergiert nach ${history.length} ${history.length === 1 ? 'Iteration' : 'Iterationen'}.`
+        : `Nach ${MAX_ITERATIONS} Iterationen gestoppt.`;
+    }
+    return '';
+  });
+  const dockStatusLabel = $derived(
+    stage === 'setup'
+      ? 'Daten und k'
+      : stage === 'init'
+        ? 'Startwerte'
+        : railResult
+          ? 'Ergebnis'
+          : 'Nächster Schritt',
+  );
+  const dockDetail = $derived.by(() => {
+    if (stage === 'setup') {
+      const kValue = parseNumber(kDraft);
+      return `${pointsDraft.length} Punkte · k ${kValue ?? '?'}`;
+    }
+    if (stage === 'init') return `${centers.length} Startwerte`;
+    return railResult;
+  });
+  const dockAlert = $derived(
+    stage === 'setup' ? setupError : stage === 'init' ? centerError : '',
+  );
   const dataSummary = $derived.by(() => {
     if (stage === 'setup') {
       const n = pointsDraft.length;
@@ -167,6 +295,233 @@
     return `${value}D · nur Rechnung`;
   }
 
+  function centerBounds(dimensionIndex: number): [number, number] {
+    const values = points.map((point) => point[dimensionIndex]);
+    const minimum = Math.min(...values);
+    const maximum = Math.max(...values);
+    const span = Math.max(maximum - minimum, Math.abs(maximum), 1);
+    return [minimum - span * 0.25, maximum + span * 0.25];
+  }
+
+  function focusElement(id: string) {
+    const element = document.getElementById(id);
+    element?.scrollIntoView({ block: 'center', behavior: 'auto' });
+    (element as HTMLInputElement | null)?.focus();
+  }
+
+  async function focusInvalidSetupField(row: number, dimensionIndex: number) {
+    await tick();
+    focusElement(`point-${row}-${dimensionIndex}`);
+  }
+
+  function clearSetupError() {
+    setupError = '';
+    setupErrorField = null;
+    setupErrorTarget = null;
+  }
+
+  function rememberSetupUndo(message: string) {
+    setupUndo = {
+      dimension,
+      pointsDraft: pointsDraft.map((row) => [...row]),
+      kDraft,
+      message,
+    };
+    if (setupUndoTimer) clearTimeout(setupUndoTimer);
+    setupUndoTimer = setTimeout(() => {
+      setupUndo = null;
+    }, 12000);
+  }
+
+  function undoSetup() {
+    if (!setupUndo) return;
+    dimension = setupUndo.dimension;
+    pointsDraft = setupUndo.pointsDraft;
+    kDraft = setupUndo.kDraft;
+    setupUndo = null;
+    if (setupUndoTimer) clearTimeout(setupUndoTimer);
+    setupError = '';
+    setupAttempted = false;
+  }
+
+  function pushRunUndo() {
+    runUndoStack = [
+      ...runUndoStack.slice(-19),
+      {
+        centers: cloneCenters(centers),
+        pending,
+        assignments: assignments ? [...assignments] : null,
+        history: [...history],
+        iteration,
+        stage,
+        converged,
+        limitReached,
+      },
+    ];
+  }
+
+  function undoRunStep() {
+    const snapshot = runUndoStack.at(-1);
+    if (!snapshot) return;
+    stopAuto();
+    centers = cloneCenters(snapshot.centers);
+    pending = snapshot.pending;
+    assignments = snapshot.assignments ? [...snapshot.assignments] : null;
+    history = [...snapshot.history];
+    iteration = snapshot.iteration;
+    stage = snapshot.stage;
+    converged = snapshot.converged;
+    limitReached = snapshot.limitReached;
+    runUndoStack = runUndoStack.slice(0, -1);
+  }
+
+  function requestRestartInitialization() {
+    if (
+      stage === 'run' ||
+      stage === 'done' ||
+      initMethod !== 'first' ||
+      (points.length > 0 && !sameCenters(centers, points.slice(0, k)))
+    ) {
+      const proceed = window.confirm(
+        'Startwerte neu wählen? Der aktuelle Lauf und das Rechenprotokoll werden verworfen. Die Datenpunkte bleiben erhalten.',
+      );
+      if (!proceed) return;
+    }
+    restartInitialization();
+  }
+
+  function requestEditData() {
+    if (stage !== 'setup') {
+      const proceed = window.confirm(
+        'Aktuellen Lauf und Startwerte verwerfen? Die eingegebenen Datenpunkte bleiben erhalten.',
+      );
+      if (!proceed) return;
+    }
+    resetToSetup();
+  }
+
+  function openHelp() {
+    helpDialog?.showModal();
+  }
+
+  function closeHelp() {
+    helpDialog?.close();
+  }
+
+  function showProtocol() {
+    const title = document.getElementById('protocol-title');
+    title?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    title?.focus({ preventScroll: true });
+  }
+
+  function primaryAction() {
+    if (stage === 'setup') {
+      void startInitialization();
+      return;
+    }
+    if (stage === 'init') {
+      startIterations();
+      return;
+    }
+    if (stage === 'done') {
+      requestRestartInitialization();
+      return;
+    }
+    if (pending) doUpdate();
+    else doAssign();
+  }
+
+  function handleShortcut(event: KeyboardEvent) {
+    if (helpDialog?.open || !event.altKey || event.key !== 'Enter') return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      target?.isContentEditable
+    ) {
+      return;
+    }
+    if (stage === 'setup' || stage === 'init' || stage === 'done' || !autoRunning) {
+      event.preventDefault();
+      primaryAction();
+    }
+  }
+
+  function restorePersistedState(raw: string) {
+    try {
+      const data = JSON.parse(raw) as Partial<PersistedState>;
+      if (data.version !== 1 || !Array.isArray(data.pointsDraft)) return;
+      if (!['setup', 'init', 'run', 'done'].includes(data.stage ?? '')) return;
+      if (!Array.isArray(data.points) || !Array.isArray(data.centers) || !Array.isArray(data.history)) return;
+      dimension = Math.min(5, Math.max(1, Number(data.dimension) || 1));
+      pointsDraft = data.pointsDraft.map((row) => (Array.isArray(row) ? row.map((value) => String(value)) : []));
+      kDraft = String(data.kDraft ?? '3');
+      stage = data.stage as Stage;
+      points = data.points.map((point) => [...point]);
+      k = Number(data.k) || 1;
+      centers = data.centers.map((center) => [...center]);
+      startCenters = Array.isArray(data.startCenters) ? data.startCenters.map((center) => [...center]) : [];
+      initMethod = data.initMethod === 'random' || data.initMethod === 'manual' ? data.initMethod : 'first';
+      initIndices = Array.isArray(data.initIndices) ? data.initIndices : null;
+      iteration = Number(data.iteration) || 1;
+      pending = data.pending ?? null;
+      assignments = Array.isArray(data.assignments) ? data.assignments : null;
+      history = Array.isArray(data.history) ? data.history : [];
+      converged = Boolean(data.converged);
+      limitReached = Boolean(data.limitReached);
+      showRegions = data.showRegions !== false;
+      randomSeed = String(data.randomSeed ?? '');
+      autoSpeed = data.autoSpeed === 'slow' || data.autoSpeed === 'fast' ? data.autoSpeed : 'normal';
+    } catch {
+      // Ignore malformed local state and start with the default example.
+    }
+  }
+
+  onMount(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) restorePersistedState(stored);
+    } catch {
+      // localStorage can be unavailable in private modes; the app still works.
+    }
+    hydrated = true;
+    return () => {
+      if (setupUndoTimer) clearTimeout(setupUndoTimer);
+    };
+  });
+
+  $effect(() => {
+    if (!hydrated) return;
+    const state: PersistedState = {
+      version: 1,
+      dimension,
+      pointsDraft,
+      kDraft,
+      stage,
+      points,
+      k,
+      centers,
+      startCenters,
+      initMethod,
+      initIndices,
+      iteration,
+      pending,
+      assignments,
+      history,
+      converged,
+      limitReached,
+      showRegions,
+      randomSeed,
+      autoSpeed,
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Storage may be full or disabled; never interrupt the exercise.
+    }
+  });
+
   function stopAuto() {
     autoToken += 1;
     autoRunning = false;
@@ -181,41 +536,96 @@
     converged = false;
     limitReached = false;
     centerError = '';
+    centerErrorIndex = null;
+    runUndoStack = [];
   }
 
-  function changeDimension(next: number) {
-    if (stage !== 'setup') return;
+  function changeDimension(next: number, select: HTMLSelectElement) {
+    if (stage !== 'setup' || next === dimension) return;
+    if (next < dimension && pointsDraft.some((row) => row.slice(next).some((value) => value.trim() !== ''))) {
+      const proceed = window.confirm(
+        `Die ${dimension - next} zusätzliche${dimension - next === 1 ? '' : 'n'} Koordinate${dimension - next === 1 ? '' : 'n'} werden verworfen. Dimension trotzdem reduzieren?`,
+      );
+      if (!proceed) {
+        select.value = String(dimension);
+        return;
+      }
+    }
+    rememberSetupUndo('Dimension geändert');
     dimension = next;
     pointsDraft = pointsDraft.map((row) =>
       Array.from({ length: next }, (_, index) => row[index] ?? '0'),
     );
-    setupError = '';
+    clearSetupError();
+    setupAttempted = false;
   }
 
   function loadExample() {
+    rememberSetupUndo('Beispieldaten geladen');
     const example = EXAMPLES[dimension];
     pointsDraft = example.points.map((point) => point.map(formatInputNumber));
     kDraft = String(example.k);
     setupAttempted = false;
-    setupError = '';
+    clearSetupError();
   }
 
-  function addPoint() {
+  async function addPoint() {
+    const nextIndex = pointsDraft.length;
     pointsDraft = [...pointsDraft, Array.from({ length: dimension }, () => '')];
-    setupError = '';
+    clearSetupError();
+    await tick();
+    focusElement(`point-${nextIndex}-0`);
   }
 
   function removePoint(index: number) {
+    rememberSetupUndo(`P${index + 1} entfernt`);
     pointsDraft = pointsDraft.filter((_, rowIndex) => rowIndex !== index);
-    setupError = '';
+    clearSetupError();
   }
 
-  function startInitialization() {
+  function applyPaste() {
+    const lines = pasteText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    setupErrorTarget = 'points';
+    setupErrorField = null;
+    if (lines.length === 0) {
+      setupError = 'Der Einfügebereich ist leer.';
+      return;
+    }
+
+    const rows: string[][] = [];
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const cells = lines[lineIndex].split(/[;\t ]+/).filter(Boolean);
+      if (cells.length !== dimension) {
+        setupError = `Zeile ${lineIndex + 1}: ${dimension} ${dimension === 1 ? 'Wert' : 'Werte'} erwartet, ${cells.length} gefunden.`;
+        return;
+      }
+      const invalid = cells.findIndex((cell) => parseNumber(cell) === null);
+      if (invalid >= 0) {
+        setupError = `Zeile ${lineIndex + 1}: „${cells[invalid]}“ ist keine Zahl.`;
+        return;
+      }
+      rows.push(cells);
+    }
+
+    rememberSetupUndo('Punkte eingefügt');
+    pointsDraft = rows;
+    pasteText = '';
+    setupAttempted = false;
+    clearSetupError();
+  }
+
+  async function startInitialization() {
     setupAttempted = true;
     setupError = '';
+    setupErrorField = null;
+    setupErrorTarget = null;
 
     if (pointsDraft.length < 2) {
-      setupError = 'Für k-means brauchst du mindestens zwei Datenpunkte.';
+      setupErrorTarget = 'points';
+      setupError = 'Für K-Means brauchst du mindestens zwei Datenpunkte.';
       return;
     }
 
@@ -224,7 +634,10 @@
       const values = pointsDraft[rowIndex].map(parseNumber);
       const invalidDimension = values.findIndex((value) => value === null);
       if (invalidDimension >= 0) {
-        setupError = `P${rowIndex + 1}: Bitte für jede Dimension eine Zahl eintragen (${dimension} Werte).`;
+        setupErrorTarget = 'points';
+        setupErrorField = { row: rowIndex, dimensionIndex: invalidDimension };
+        setupError = `P${rowIndex + 1}: Bitte in jeder Koordinate eine Zahl eintragen (${dimension} ${dimension === 1 ? 'Wert' : 'Werte'}).`;
+        await focusInvalidSetupField(rowIndex, invalidDimension);
         return;
       }
       parsedRows.push(values as number[]);
@@ -232,11 +645,17 @@
 
     const kValue = parseNumber(kDraft);
     if (kValue === null || !Number.isInteger(kValue)) {
+      setupErrorTarget = 'k';
       setupError = 'k muss eine ganze Zahl sein.';
+      await tick();
+      focusElement('k-value');
       return;
     }
     if (kValue < 1 || kValue > parsedRows.length - 1) {
+      setupErrorTarget = 'k';
       setupError = `k muss zwischen 1 und ${parsedRows.length - 1} liegen, also kleiner als die Anzahl der Datenpunkte.`;
+      await tick();
+      focusElement('k-value');
       return;
     }
 
@@ -244,38 +663,62 @@
     k = kValue;
     resetRunState();
     stage = 'init';
+    setupUndo = null;
     applyInit('first');
+    await tick();
+    focusElement('start-iterations');
   }
 
-  function applyInit(method: 'first' | 'random') {
+  function applyInit(method: 'first' | 'random', seedInput?: string) {
     if (method === 'first') {
       initIndices = Array.from({ length: k }, (_, index) => index);
       centers = points.slice(0, k).map((point) => [...point]);
+      randomSeed = '';
     } else {
-      initIndices = sampleIndices(k, points.length);
+      const requestedSeed = (seedInput ?? randomSeed).trim();
+      const seedText = requestedSeed || String(Math.floor(Math.random() * 1_000_000));
+      const numericSeed = Number(seedText);
+      if (!Number.isInteger(numericSeed) || numericSeed < 0) {
+        centerError = 'Der Seed muss eine nicht-negative ganze Zahl sein.';
+        centerErrorIndex = null;
+        return;
+      }
+      randomSeed = String(numericSeed);
+      initIndices = sampleIndices(k, points.length, seededRandom(numericSeed));
       centers = initIndices.map((index) => [...points[index]]);
     }
     initMethod = method;
     centerError = '';
+    centerErrorIndex = null;
   }
 
   function updateCenter(index: number, dimensionIndex: number, raw: string, input: HTMLInputElement) {
     const parsed = parseNumber(raw);
     if (parsed === null) {
-      centerError = `C${index + 1}: Bitte eine gültige Zahl eintragen.`;
+      centerError = `C${index + 1}: „${raw || 'leer'}“ ist keine Zahl. Der bisherige Wert ${formatInputNumber(centers[index][dimensionIndex])} bleibt erhalten.`;
+      centerErrorIndex = index;
       input.value = formatInputNumber(centers[index][dimensionIndex]);
       input.setAttribute('aria-invalid', 'true');
       return;
     }
 
+    const [lower, upper] = centerBounds(dimensionIndex);
+    const clamped = Math.min(Math.max(parsed, lower), upper);
+    if (clamped !== parsed) {
+      centerError = `C${index + 1}: Der Wert wurde auf den sichtbaren Bereich ${formatInputNumber(lower)} bis ${formatInputNumber(upper)} begrenzt.`;
+      centerErrorIndex = index;
+    } else {
+      centerError = '';
+      centerErrorIndex = null;
+    }
+
     centers = centers.map((center, centerIndex) =>
-      centerIndex === index ? center.map((value, d) => (d === dimensionIndex ? parsed : value)) : center,
+      centerIndex === index ? center.map((value, d) => (d === dimensionIndex ? clamped : value)) : center,
     );
     initMethod = 'manual';
     initIndices = null;
-    centerError = '';
     input.removeAttribute('aria-invalid');
-    input.value = formatInputNumber(parsed);
+    input.value = formatInputNumber(clamped);
   }
 
   function moveCenter(index: number, point: Point) {
@@ -284,6 +727,7 @@
     initMethod = 'manual';
     initIndices = null;
     centerError = '';
+    centerErrorIndex = null;
   }
 
   function startIterations() {
@@ -291,10 +735,12 @@
 
     if (centers.length !== k) {
       centerError = `Es müssen genau ${k} Mittelpunkte gesetzt sein.`;
+      centerErrorIndex = null;
       return;
     }
     if (centers.some((center) => center.length !== dimension || center.some((value) => !Number.isFinite(value)))) {
       centerError = 'Bitte alle Mittelpunkte mit gültigen Zahlen belegen.';
+      centerErrorIndex = null;
       return;
     }
 
@@ -302,10 +748,14 @@
     resetRunState();
     stage = 'run';
     iteration = 1;
+    centerError = '';
+    centerErrorIndex = null;
+    void tick().then(() => focusElement('primary-action'));
   }
 
   function doAssign() {
     if (stage !== 'run' || pending) return;
+    pushRunUndo();
     pending = assignPoints(points, centers, iteration);
     assignments = pending.assignments;
   }
@@ -313,6 +763,7 @@
   function doUpdate() {
     if (!pending) return;
 
+    pushRunUndo();
     const current = pending;
     const update = computeUpdate(points, centers, current.assignments);
     const previousAssignments = history.length > 0 ? history[history.length - 1].assignment.assignments : null;
@@ -364,12 +815,23 @@
     stage = 'setup';
     setupAttempted = false;
     setupError = '';
+    setupErrorField = null;
+    setupErrorTarget = null;
     centerError = '';
+    centerErrorIndex = null;
+    setupUndo = null;
+    randomSeed = '';
   }
 
   function goToStart(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (stage !== 'setup') {
+      const proceed = window.confirm(
+        'Zum Start zurückkehren? Der aktuelle Lauf und das Rechenprotokoll werden verworfen. Die Datenpunkte bleiben erhalten.',
+      );
+      if (!proceed) return;
+    }
     resetToSetup();
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
@@ -387,18 +849,19 @@
 
     autoRunning = true;
     const token = ++autoToken;
+    const [assignDelay, updateDelay] = AUTO_DELAYS[autoSpeed];
 
     while (autoRunning && autoToken === token && stage === 'run') {
       if (!pending) {
         doAssign();
         await tick();
-        await delay(520);
+        await delay(assignDelay);
         if (!autoRunning || autoToken !== token || stage !== 'run') break;
       }
       if (pending) {
         doUpdate();
         await tick();
-        await delay(640);
+        await delay(updateDelay);
       }
     }
 
@@ -413,6 +876,8 @@
     content="K-Means interaktiv üben: Datenpunkte eingeben, Startmittelpunkte setzen und jede Zuordnung sowie Mittelpunktberechnung nachvollziehen."
   />
 </svelte:head>
+
+<svelte:window onkeydown={handleShortcut} />
 
 <div class="app-shell">
   <header class="topbar">
@@ -433,7 +898,7 @@
             <span class="phase-number">2</span> Start
           </li>
           <li class:active={currentStep === 3} aria-current={currentStep === 3 ? 'step' : undefined}>
-            <span class="phase-number">3</span> Iteration
+            <span class="phase-number">3</span> Rechnen
           </li>
           <li class:active={currentStep === 4} aria-current={currentStep === 4 ? 'step' : undefined}>
             <span class="phase-number">4</span> Ergebnis
@@ -441,14 +906,15 @@
         </ol>
       </nav>
 
+      <button class="help-trigger" type="button" onclick={openHelp} aria-haspopup="dialog">Hilfe</button>
       {#if stage !== 'setup'}
-        <button class="btn btn--topbar" type="button" onclick={resetToSetup}>Daten ändern</button>
+        <button class="btn btn--topbar" type="button" onclick={requestEditData}>Daten bearbeiten</button>
       {/if}
     </div>
   </header>
 
   <main class="workspace">
-    <aside class="rail" aria-label="Eingaben und Steuerung">
+    <aside class="rail" aria-label="Eingaben und nächste Schritte">
       {#if stage === 'setup'}
         <section class="rail-section">
           <div class="section-head">
@@ -461,7 +927,7 @@
             id="dimension"
             class="select"
             value={dimension}
-            onchange={(event) => changeDimension(Number(event.currentTarget.value))}
+            onchange={(event) => changeDimension(Number(event.currentTarget.value), event.currentTarget)}
           >
             {#each DIMENSIONS as value}
               <option value={value}>{dimensionLabel(value)}</option>
@@ -477,20 +943,23 @@
             <span></span>
           </div>
 
-          <div class="points-list">
+          <div class="points-list" class:points-list--1d={dimension === 1}>
             {#each pointsDraft as row, rowIndex (rowIndex)}
               <div class="point-row" style={`--dims: ${dimension}`}>
                 <span class="point-id">P{rowIndex + 1}</span>
                 {#each row as value, dimensionIndex}
                   <input
+                    id={`point-${rowIndex}-${dimensionIndex}`}
                     class="coord-input"
                     type="text"
                     inputmode="decimal"
                     autocomplete="off"
                     spellcheck="false"
                     bind:value={pointsDraft[rowIndex][dimensionIndex]}
+                    oninput={clearSetupError}
                     aria-label={`P${rowIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
                     aria-invalid={setupAttempted && parseNumber(value) === null}
+                    aria-describedby={setupErrorField?.row === rowIndex ? 'setup-error' : undefined}
                   />
                 {/each}
                 <button
@@ -503,17 +972,33 @@
                   ×
                 </button>
               </div>
+              {#if setupErrorTarget === 'points' && setupErrorField?.row === rowIndex}
+                <p class="field-error setup-row-error" id="setup-error" role="alert">{setupError}</p>
+              {/if}
             {/each}
           </div>
 
           {#if pointsDraft.length === 0}
             <p class="empty-note">Noch keine Punkte. Füge mindestens zwei hinzu.</p>
+          {:else if dimension > 1 && pointsDraft.length > 6}
+            <p class="list-hint">Die Liste ist scrollbar; alle {pointsDraft.length} Punkte sind vorhanden.</p>
+          {/if}
+
+          {#if setupErrorTarget === 'points' && !setupErrorField}
+            <p class="field-error setup-row-error" id="setup-error" role="alert">{setupError}</p>
           {/if}
 
           <div class="inline-actions">
             <button class="btn btn--text" type="button" onclick={addPoint}>Punkt hinzufügen</button>
             <button class="btn btn--text" type="button" onclick={loadExample}>Beispieldaten</button>
           </div>
+
+          {#if setupUndo}
+            <div class="undo-bar" role="status">
+              <span>{setupUndo.message}</span>
+              <button class="btn btn--text" type="button" onclick={undoSetup}>Rückgängig</button>
+            </div>
+          {/if}
         </section>
 
         <section class="rail-section">
@@ -527,21 +1012,30 @@
               inputmode="numeric"
               autocomplete="off"
               bind:value={kDraft}
+              oninput={clearSetupError}
               aria-invalid={setupAttempted && (parseNumber(kDraft) === null || !Number.isInteger(parseNumber(kDraft)))}
+              aria-describedby={setupError ? 'setup-error' : undefined}
             />
             <span class="k-range">1 bis {Math.max(1, pointsDraft.length - 1)}</span>
           </div>
-          <p class="help">k muss kleiner als die Anzahl der Datenpunkte sein. Die Startwerte wählst du im nächsten Schritt.</p>
-        </section>
-
-        <div class="rail-actions">
-          <button class="btn btn--primary btn--block" type="button" onclick={startInitialization}>
-            Initialisierung beginnen
-          </button>
-          {#if setupError}
-            <p class="field-error" role="alert">{setupError}</p>
+          {#if setupErrorTarget === 'k'}
+            <p class="field-error" id="setup-error" role="alert">{setupError}</p>
           {/if}
-        </div>
+          <p class="help">k muss kleiner als die Anzahl der Datenpunkte sein. Die Startwerte wählst du im nächsten Schritt.</p>
+
+          <details class="paste-panel">
+            <summary>Punkte aus Text einfügen</summary>
+            <label class="field-label" for="paste-points">Ein Punkt pro Zeile, Koordinaten durch Semikolon oder Leerzeichen getrennt</label>
+            <textarea
+              id="paste-points"
+              class="paste-area"
+              bind:value={pasteText}
+              rows="3"
+              placeholder={dimension === 1 ? '1\n2,4\n7' : '1,5; 2,4\n6,2; 2,1'}
+            ></textarea>
+            <button class="btn btn--quiet" type="button" onclick={applyPaste}>Text übernehmen</button>
+          </details>
+        </section>
       {:else}
         <section class="rail-section rail-section--summary">
           <div class="section-head">
@@ -557,7 +1051,10 @@
 
         {#if stage === 'init'}
           <section class="rail-section">
-            <h2>Mittelpunkte</h2>
+            <div class="section-head">
+              <h2>Mittelpunkte</h2>
+              {#if initMethod === 'manual'}<span class="manual-badge">manuell angepasst</span>{/if}
+            </div>
             <fieldset class="seg">
               <legend>Startstrategie</legend>
               <input
@@ -584,12 +1081,25 @@
               {:else if initMethod === 'random'}
                 Zufällig gewählte Datenpunkte: {initIndices?.map((index) => `P${index + 1}`).join(', ')}.
               {:else}
-                Manuell angepasst. Werte in der Steuerung eintragen oder im Diagramm ziehen.
+                Manuell angepasst. Werte im Eingabebereich eintragen oder im Diagramm ziehen.
               {/if}
             </p>
 
             {#if initMethod === 'random'}
-              <button class="btn btn--text" type="button" onclick={() => applyInit('random')}>Neu ziehen</button>
+              <div class="seed-row">
+                <label class="field-label" for="random-seed">Seed</label>
+                <input
+                  id="random-seed"
+                  class="text-input seed-input"
+                  type="text"
+                  inputmode="numeric"
+                  value={randomSeed}
+                  onchange={(event) => applyInit('random', event.currentTarget.value)}
+                  aria-describedby="seed-help"
+                />
+                <button class="btn btn--text" type="button" onclick={() => applyInit('random')}>Neu ziehen</button>
+              </div>
+              <p class="help" id="seed-help">Gleicher Seed, gleiche Startpunkte.</p>
             {/if}
 
             <div class="center-list">
@@ -607,6 +1117,7 @@
                         spellcheck="false"
                         value={formatInputNumber(value)}
                         aria-label={`C${centerIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
+                        aria-describedby={centerErrorIndex === centerIndex ? `center-error-${centerIndex}` : undefined}
                         onchange={(event) => updateCenter(centerIndex, dimensionIndex, event.currentTarget.value, event.currentTarget)}
                       />
                     {/each}
@@ -615,31 +1126,41 @@
                     <span class="center-origin">P{initIndices[centerIndex] + 1}</span>
                   {/if}
                 </div>
+                {#if centerErrorIndex === centerIndex}
+                  <p class="field-error center-inline-error" id={`center-error-${centerIndex}`} role="alert">{centerError}</p>
+                {/if}
               {/each}
             </div>
 
             {#if dimension <= 2}
-              <p class="help">Die Mittelpunkte lassen sich auch direkt im Lageplan ziehen.</p>
+              <p class="help">Die Mittelpunkte lassen sich auch direkt im Diagramm ziehen.</p>
             {/if}
-            {#if centerError}
+            {#if centerError && centerErrorIndex === null}
               <p class="field-error" role="alert">{centerError}</p>
             {/if}
           </section>
 
           <div class="rail-actions">
-            <button class="btn btn--primary btn--block" type="button" onclick={startIterations}>
-              Iteration starten
-            </button>
-            <button class="btn btn--text btn--block" type="button" onclick={restartInitialization}>
+            <button class="btn btn--text btn--block" type="button" onclick={requestRestartInitialization}>
               Startwerte zurücksetzen
             </button>
           </div>
         {:else if stage === 'run' || stage === 'done'}
           <section class="rail-section">
             <div class="iteration-status">
-              <span class="status-label">{stage === 'done' ? (converged ? 'Konvergiert nach' : 'Gestoppt nach') : 'Iteration'}</span>
-              <strong class="status-number">{stage === 'done' ? history.length : iteration}</strong>
-              <span class="status-of">{stage === 'done' ? (history.length === 1 ? 'Iteration' : 'Iterationen') : `von max. ${MAX_ITERATIONS}`}</span>
+              {#if stage === 'done'}
+                <span class="status-label">Abgeschlossen nach</span>
+                <strong class="status-number">{history.length}</strong>
+                <span class="status-of">{history.length === 1 ? 'Iteration' : 'Iterationen'}</span>
+              {:else if pending}
+                <span class="status-label">Iteration</span>
+                <strong class="status-number">{pending.iteration}</strong>
+                <span class="status-of">Zuordnung berechnet</span>
+              {:else}
+                <span class="status-label">Nächste Iteration</span>
+                <strong class="status-number">{iteration}</strong>
+                <span class="status-of">von max. {MAX_ITERATIONS}</span>
+              {/if}
             </div>
 
             {#if stage === 'run'}
@@ -651,6 +1172,14 @@
                   <span class="step-marker">2</span> Mittelpunkte berechnen
                 </li>
               </ol>
+
+              {#if railResult}
+                <div class="rail-result" role="status" aria-live="polite">
+                  <span class="rail-result-label">Ergebnis</span>
+                  <p>{railResult}</p>
+                  <button class="btn btn--text" type="button" onclick={showProtocol}>Rechenweg ansehen</button>
+                </div>
+              {/if}
 
               <div class="formula-hint">
                 {#if pending}
@@ -664,19 +1193,24 @@
                 {/if}
               </div>
 
+              <div class="auto-row">
+                <label class="field-label" for="auto-speed">Auto-Tempo</label>
+                <select id="auto-speed" class="select auto-speed" bind:value={autoSpeed}>
+                  <option value="slow">Langsam</option>
+                  <option value="normal">Normal</option>
+                  <option value="fast">Schnell</option>
+                </select>
+              </div>
+
               <div class="rail-actions">
-                {#if pending}
-                  <button class="btn btn--primary btn--block" type="button" onclick={doUpdate} disabled={autoRunning}>
-                    Mittelpunkte berechnen
-                  </button>
-                {:else}
-                  <button class="btn btn--primary btn--block" type="button" onclick={doAssign} disabled={autoRunning}>
-                    Punkte zuordnen
+                <button class="btn btn--quiet btn--block" type="button" onclick={toggleAuto} aria-pressed={autoRunning}>
+                  {autoRunning ? 'Auto stoppen' : 'Automatisch bis stabil'}
+                </button>
+                {#if runUndoStack.length > 0}
+                  <button class="btn btn--text btn--block" type="button" onclick={undoRunStep}>
+                    Schritt zurück
                   </button>
                 {/if}
-                <button class="btn btn--quiet btn--block" type="button" onclick={toggleAuto} aria-pressed={autoRunning}>
-                  {autoRunning ? 'Auto stoppen' : 'Bis zur Konvergenz'}
-                </button>
               </div>
             {:else}
               <div class="done-box">
@@ -690,18 +1224,20 @@
                 </p>
               </div>
               <div class="rail-actions">
-                <button class="btn btn--primary btn--block" type="button" onclick={restartInitialization}>
-                  Neue Initialisierung
+                <button class="btn btn--text btn--block" type="button" onclick={requestEditData}>
+                  Daten bearbeiten
                 </button>
-                <button class="btn btn--text btn--block" type="button" onclick={resetToSetup}>
-                  Daten und k ändern
-                </button>
+                {#if runUndoStack.length > 0}
+                  <button class="btn btn--text btn--block" type="button" onclick={undoRunStep}>
+                    Letzten Schritt zurücknehmen
+                  </button>
+                {/if}
               </div>
             {/if}
 
             {#if stage === 'run'}
-              <button class="btn btn--text btn--block reset-link" type="button" onclick={restartInitialization}>
-                Initialisierung neu
+              <button class="btn btn--text btn--block reset-link" type="button" onclick={requestRestartInitialization}>
+                Startwerte neu wählen
               </button>
             {/if}
           </section>
@@ -709,16 +1245,45 @@
       {/if}
     </aside>
 
+    <div class="action-dock" role="region" aria-label="Nächster Schritt">
+      <div class="action-dock-inner">
+        <div class="action-dock-copy">
+          <span>{dockStatusLabel}</span>
+          {#if dockAlert}
+            <strong class="dock-alert">{dockAlert}</strong>
+          {:else if dockDetail}
+            <strong>{dockDetail}</strong>
+          {/if}
+        </div>
+        <div class="action-dock-controls">
+          {#if autoRunning}
+            <button class="btn btn--quiet" type="button" onclick={toggleAuto}>Stopp</button>
+          {/if}
+          <button
+            id={stage === 'init' ? 'start-iterations' : stage === 'run' ? 'primary-action' : undefined}
+            class="btn btn--primary"
+            type="button"
+            onclick={primaryAction}
+            disabled={primaryDisabled}
+            aria-keyshortcuts="Alt+Enter"
+            title="Alt+Enter"
+          >
+            {primaryLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <div class="stage-column">
       <section class="panel plot-panel" aria-labelledby="plot-title">
         <header class="panel-head">
           <div>
-            <h2 id="plot-title">{dimension <= 2 ? 'Lageplan' : 'Daten und Mittelpunkte'}</h2>
+            <h2 id="plot-title">{chartTitle}</h2>
             <p class="panel-sub">
               {#if stage === 'setup'}
                 Vorschau der eingegebenen Punkte.
               {:else if stage === 'init'}
-                Mittelpunkte im Lageplan ziehen oder in der Steuerung eintragen.
+                Mittelpunkte im Diagramm ziehen oder im Eingabebereich eintragen.
               {:else}
                 Punkte, Cluster und Mittelpunkte im aktuellen Schritt.
               {/if}
@@ -732,21 +1297,35 @@
           {/if}
         </header>
 
+        {#if staleAssignments && latest}
+          <div class="plot-state" role="status">
+            <strong>Zuordnung aus Iteration {latest.number}.</strong>
+            <span>
+              Regionen und Punktlisten zeigen die alte Zuordnung. Die Rauten stehen bereits an den neuen
+              Mittelpunkten; im nächsten Schritt wird neu zugeordnet.
+            </span>
+          </div>
+        {/if}
+
         {#if dimension <= 2}
           <div class="plot-body">
             {#if stage === 'setup' && plotPoints.length === 0}
               <p class="plot-empty">
-                Sobald für alle Punkte gültige Zahlen eingetragen sind, erscheint hier die Vorschau.
+                {draftHasInvalid
+                  ? 'Die Vorschau pausiert, bis alle Koordinaten gültige Zahlen sind.'
+                  : 'Noch keine Punkte. Füge mindestens zwei Datenpunkte hinzu.'}
               </p>
             {/if}
             <Plot
               dimension={dimension}
               points={plotPoints}
               centers={plotCenters}
+              regionCenters={regionCenters}
               assignments={plotAssignments}
               editable={plotEditable}
               showRegions={showRegions}
               ghostCenters={ghostCenters}
+              ghostLabel={ghostLabel}
               showConnections={showConnections}
               iteration={plotIteration}
               onCenterMove={moveCenter}
@@ -765,12 +1344,14 @@
                   </span>
                   {#if plotAssignments}
                     <span class="legend-members">
-                      <span class="legend-members-label">Punkte:</span>
+                      <span class="legend-members-label">
+                        {staleAssignments ? `Punkte (Iteration ${latest?.number}):` : 'Punkte:'}
+                      </span>
                       {#if plotMembers[centerIndex].length === 0}
                         keine
                       {:else}
                         {#each plotMembers[centerIndex] as pointIndex, memberIndex}
-                          P{pointIndex + 1}{#if memberIndex < plotMembers[centerIndex].length - 1}, {/if}
+                          <span class="legend-point">P{pointIndex + 1}</span>{#if memberIndex < plotMembers[centerIndex].length - 1}<span class="legend-separator">,&#160;</span>{/if}
                         {/each}
                       {/if}
                     </span>
@@ -815,6 +1396,7 @@
       <Protocol
         stage={stage}
         points={protocolPoints}
+        totalPointCount={stage === 'setup' ? pointsDraft.length : points.length}
         centers={protocolCenters}
         init={initInfo}
         pending={pending}
@@ -831,6 +1413,30 @@
       </p>
     </div>
   </main>
+
+  <dialog bind:this={helpDialog} class="help-dialog" aria-labelledby="help-title">
+    <div class="help-head">
+      <h2 id="help-title">Kurze Begriffshilfe</h2>
+      <button class="icon-btn" type="button" aria-label="Hilfe schließen" onclick={closeHelp}>×</button>
+    </div>
+    <dl class="help-list">
+      <dt>K-Means</dt>
+      <dd>Ein Verfahren, das Datenpunkte in k Gruppen einteilt und die Gruppen über ihre Mittelpunkte beschreibt.</dd>
+      <dt>Cluster</dt>
+      <dd>Eine Gruppe von Punkten, die demselben Mittelpunkt am nächsten liegen.</dd>
+      <dt>Mittelpunkt</dt>
+      <dd>Der Mittelwert aller Punkte eines Clusters, Koordinate für Koordinate.</dd>
+      <dt>Startwerte</dt>
+      <dd>Die Mittelpunkte vor der ersten Zuordnung. Sie beeinflussen, wie K-Means die Cluster bildet.</dd>
+      <dt>Iteration</dt>
+      <dd>Ein Durchlauf aus Zuordnung und Neuberechnung der Mittelpunkte.</dd>
+      <dt>Konvergenz</dt>
+      <dd>Die Mittelpunkte ändern sich nicht mehr. Dann ist die Zuordnung stabil und der Lauf endet.</dd>
+      <dt>k</dt>
+      <dd>Die gewünschte Anzahl der Cluster. k muss kleiner als die Anzahl der Datenpunkte sein.</dd>
+    </dl>
+    <button class="btn btn--quiet" type="button" onclick={closeHelp}>Schließen</button>
+  </dialog>
 </div>
 
 <style>
@@ -838,6 +1444,7 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
+    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
   }
 
   .topbar {
@@ -908,7 +1515,7 @@
     padding: 0;
     list-style: none;
     font-size: var(--text-xs);
-    color: color-mix(in oklab, var(--color-sheet) 65%, transparent);
+    color: color-mix(in oklab, var(--color-sheet) 78%, transparent);
     white-space: nowrap;
   }
 
@@ -928,11 +1535,35 @@
   .phase-number {
     font-family: var(--font-outlier);
     font-size: 12px;
-    color: color-mix(in oklab, var(--color-sheet) 55%, transparent);
+    color: color-mix(in oklab, var(--color-sheet) 70%, transparent);
   }
 
   .phase-nav li.active .phase-number {
-    color: var(--color-accent);
+    color: var(--color-sheet);
+  }
+
+  .help-trigger {
+    min-height: 32px;
+    padding: 0 var(--space-2xs);
+    border: 0;
+    background: transparent;
+    color: color-mix(in oklab, var(--color-sheet) 72%, transparent);
+    font-family: var(--font-body);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-underline-offset: 0.16em;
+    cursor: pointer;
+  }
+
+  .help-trigger:hover {
+    color: var(--color-sheet);
+    text-decoration-thickness: 2px;
+  }
+
+  .help-trigger:focus-visible {
+    outline: 2px solid var(--color-sheet);
+    outline-offset: 2px;
   }
 
   .workspace {
@@ -1000,7 +1631,7 @@
     text-align: right;
     font-size: 12px;
     line-height: 1.3;
-    color: var(--color-accent);
+    color: var(--color-accent-2);
   }
 
   .field-label {
@@ -1325,9 +1956,18 @@
     margin-top: var(--space-xs);
     padding-left: var(--space-xs);
     border-left: 2px solid var(--color-error);
-    color: var(--color-error);
+    color: var(--color-error-ink);
     font-size: var(--text-xs);
     line-height: 1.4;
+  }
+
+  .center-inline-error {
+    margin: 0 0 var(--space-2xs) 1.9rem;
+  }
+
+  .setup-row-error {
+    grid-column: 1 / -1;
+    margin-top: var(--space-2xs);
   }
 
   .summary-list {
@@ -1450,8 +2090,8 @@
 
   .cluster-swatch,
   .legend-swatch {
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
     flex: 0 0 auto;
     background: var(--cluster);
     border-radius: 1px;
@@ -1693,18 +2333,47 @@
 
   .legend-members {
     grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 2px;
     padding-top: var(--space-3xs);
     font-family: var(--font-outlier);
     font-size: 12px;
     line-height: 1.45;
     color: var(--color-ink-2);
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
 
   .legend-members-label {
     margin-right: var(--space-3xs);
     font-family: var(--font-body);
     color: var(--color-muted);
+  }
+
+  .legend-point {
+    white-space: nowrap;
+  }
+
+  .legend-separator {
+    white-space: pre;
+  }
+
+  .plot-state {
+    display: grid;
+    gap: var(--space-2xs);
+    margin-top: var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
+    background: color-mix(in oklab, var(--color-accent) 5%, var(--color-sheet));
+    border-top: var(--rule-hair) solid var(--color-rule);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    font-size: var(--text-xs);
+    line-height: 1.45;
+    color: var(--color-ink-2);
+  }
+
+  .plot-state strong {
+    color: var(--color-ink);
   }
 
   .vector-view {
@@ -1761,7 +2430,7 @@
   }
 
   .method-note {
-    max-width: 90ch;
+    max-width: 72ch;
     padding-left: var(--space-sm);
     border-left: var(--rule-hair) solid var(--color-rule-2);
     font-size: var(--text-xs);
@@ -1775,6 +2444,254 @@
     color: var(--color-muted);
   }
 
+  .list-hint,
+  .seed-row + .help {
+    margin-top: var(--space-2xs);
+  }
+
+  .manual-badge {
+    padding: 1px var(--space-2xs);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--color-muted);
+    white-space: nowrap;
+  }
+
+  .seed-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-xs);
+    margin-top: var(--space-xs);
+  }
+
+  .seed-row .field-label {
+    margin: 0;
+  }
+
+  .seed-input {
+    width: 7rem;
+    text-align: right;
+  }
+
+  .auto-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-xs);
+    margin-top: var(--space-sm);
+  }
+
+  .auto-row .field-label {
+    margin: 0;
+  }
+
+  .auto-speed {
+    width: auto;
+    min-width: 7rem;
+    margin: 0;
+  }
+
+  .rail-result {
+    display: grid;
+    gap: var(--space-2xs);
+    margin-top: var(--space-sm);
+    padding: var(--space-xs) 0;
+    border-top: var(--rule-hair) solid var(--color-rule);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .rail-result-label {
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+  }
+
+  .rail-result p {
+    font-family: var(--font-outlier);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .rail-result .btn {
+    justify-self: start;
+  }
+
+  .paste-panel {
+    margin-top: var(--space-sm);
+    padding-top: var(--space-xs);
+    border-top: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .paste-panel summary {
+    width: fit-content;
+    cursor: pointer;
+    font-size: var(--text-xs);
+    color: var(--color-ink-2);
+    text-decoration: underline;
+    text-decoration-color: var(--color-accent);
+    text-underline-offset: 0.16em;
+  }
+
+  .paste-panel summary:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .paste-area {
+    width: 100%;
+    min-height: 5rem;
+    margin: var(--space-xs) 0;
+    padding: var(--space-xs);
+    border: 1px solid var(--color-muted);
+    border-radius: var(--radius-pill);
+    background: var(--color-sheet);
+    color: var(--color-ink);
+    font-family: var(--font-outlier);
+    font-size: var(--text-xs);
+    line-height: 1.45;
+    resize: vertical;
+    outline: 2px solid transparent;
+    outline-offset: -3px;
+  }
+
+  .paste-area:focus-visible {
+    outline-color: var(--color-focus);
+    border-color: var(--color-ink-2);
+  }
+
+  .undo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2xs) var(--space-sm);
+    margin-top: var(--space-xs);
+    padding: var(--space-xs);
+    background: color-mix(in oklab, var(--color-accent) 5%, var(--color-sheet));
+    border-top: var(--rule-hair) solid var(--color-rule);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    font-size: var(--text-xs);
+    color: var(--color-ink-2);
+  }
+
+  .help-dialog {
+    width: min(38rem, calc(100vw - 2rem));
+    max-height: min(80dvh, 44rem);
+    margin: auto;
+    padding: var(--space-lg);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-top: var(--rule-bar) solid var(--color-ink);
+    background: var(--color-sheet);
+    color: var(--color-ink);
+  }
+
+  .help-dialog::backdrop {
+    background: color-mix(in oklab, var(--color-ink) 58%, transparent);
+  }
+
+  .help-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    padding-bottom: var(--space-sm);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .help-head h2 {
+    font-size: var(--text-section);
+  }
+
+  .help-list {
+    display: grid;
+    gap: var(--space-xs);
+    margin: var(--space-md) 0 var(--space-lg);
+  }
+
+  .help-list dt {
+    font-family: var(--font-display);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .help-list dd {
+    margin: 0;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    color: var(--color-ink-2);
+  }
+
+  .action-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    background: var(--color-sheet);
+    border-top: var(--rule-bar) solid var(--color-ink);
+  }
+
+  .action-dock-inner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    width: 100%;
+    max-width: var(--container);
+    margin-inline: auto;
+    padding: var(--space-xs) var(--gutter);
+  }
+
+  .action-dock-copy {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: baseline;
+    gap: var(--space-sm);
+    min-width: 0;
+    font-size: 12px;
+    color: var(--color-muted);
+  }
+
+  .action-dock-copy strong {
+    overflow: hidden;
+    font-family: var(--font-outlier);
+    font-weight: 400;
+    color: var(--color-ink-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .action-dock-copy .dock-alert {
+    overflow: visible;
+    font-family: var(--font-body);
+    color: var(--color-error-ink);
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .action-dock-controls {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--space-xs);
+  }
+
+  @media (min-width: 62.01rem) {
+    .points-list--1d {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--space-sm);
+    }
+
+    .points-list--1d .point-row {
+      grid-template-columns: 1.4rem minmax(0, 1fr) 1.75rem;
+    }
+  }
+
   @media (max-width: 75rem) {
     .workspace {
       grid-template-columns: 19rem minmax(0, 1fr);
@@ -1782,6 +2699,10 @@
   }
 
   @media (max-width: 62rem) {
+    .app-shell {
+      padding-bottom: calc(6.75rem + env(safe-area-inset-bottom));
+    }
+
     .workspace {
       grid-template-columns: minmax(0, 1fr);
     }
@@ -1796,6 +2717,25 @@
       max-height: none;
       overflow-y: visible;
       scrollbar-gutter: auto;
+    }
+
+    .action-dock-inner {
+      flex-wrap: wrap;
+      gap: var(--space-2xs) var(--space-xs);
+      padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom));
+    }
+
+    .action-dock-copy {
+      flex: 1 0 100%;
+      justify-content: space-between;
+    }
+
+    .action-dock-controls {
+      width: 100%;
+    }
+
+    .action-dock-controls .btn {
+      flex: 1 1 auto;
     }
   }
 
@@ -1832,6 +2772,15 @@
     .btn,
     .seg label {
       min-height: 44px;
+    }
+
+    .check-control {
+      min-height: 44px;
+    }
+
+    .check-control input {
+      width: 22px;
+      height: 22px;
     }
   }
 

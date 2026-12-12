@@ -26,8 +26,12 @@
 
 <p class="formula-note">
   <MathFormula tex={distanceFormulaTex(result.centers[0]?.length ?? 1)} />
-  <span class="formula-caption">Der kleinste Wert bestimmt das Cluster.</span>
+  <span class="formula-caption">
+    Der kleinste Wert bestimmt das Cluster. Die getönte und umrandete Fläche ist das Minimum.
+  </span>
 </p>
+
+<p class="table-hint">Die Tabelle ist breit: bei schmalem Fenster seitlich scrollen.</p>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="table-scroll" tabindex="0" role="region" aria-label={label}>
@@ -64,7 +68,7 @@
               <span class="formula">{formula(cell)}</span>
               <span class="arithmetic">{arithmetic(cell)}</span>
               {#if cell.isChosen}
-                <span class="min-tag">Minimum</span>
+                <span class="visually-hidden">Minimum</span>
               {:else if cell.isMinimum}
                 <span class="min-tag">gleichauf</span>
               {/if}
@@ -80,6 +84,43 @@
       {/each}
     </tbody>
   </table>
+</div>
+
+<div class="mobile-cards" aria-label={label}>
+  {#each result.rows as row (row.pointIndex)}
+    <article class="mobile-card">
+      <header class="mobile-card-head">
+        <span class="point-name">P{row.pointIndex + 1}</span>
+        <span class="point-coord">{formatCoord(row.cells[0].terms.map((term) => term.a))}</span>
+        <span class="mobile-choice">
+          <span class="swatch" style={`background: ${clusterColor(row.chosenCenter)}`} aria-hidden="true"></span>
+          → C{row.chosenCenter + 1}
+        </span>
+      </header>
+      <div class="mobile-options">
+        {#each row.cells as cell (cell.centerIndex)}
+          <div
+            class="mobile-option"
+            class:is-min={cell.isMinimum}
+            class:is-chosen={cell.isChosen}
+            style={`--cluster: ${clusterColor(cell.centerIndex)}`}
+          >
+            <span class="mobile-option-head">
+              <span class="swatch" aria-hidden="true"></span>
+              C{cell.centerIndex + 1}
+            </span>
+            <span class="formula">{formula(cell)}</span>
+            <span class="arithmetic">{arithmetic(cell)}</span>
+            {#if cell.isChosen}
+              <span class="visually-hidden">Minimum</span>
+            {:else if cell.isMinimum}
+              <span class="min-tag">gleichauf</span>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    </article>
+  {/each}
 </div>
 
 {#if result.hasTie}
@@ -249,5 +290,110 @@
     margin-top: var(--space-sm);
     font-size: var(--text-xs);
     color: var(--color-muted);
+  }
+
+  .table-hint {
+    display: none;
+    margin-bottom: var(--space-xs);
+    font-size: var(--text-xs);
+    color: var(--color-muted);
+  }
+
+  @media (min-width: 48.01rem) and (max-width: 75rem) {
+    .table-hint {
+      display: block;
+    }
+  }
+
+  .mobile-cards {
+    display: none;
+  }
+
+  @media (max-width: 48rem) {
+    .table-scroll {
+      display: none;
+    }
+
+    .mobile-cards {
+      display: grid;
+      gap: var(--space-sm);
+      margin-top: var(--space-sm);
+    }
+
+    .mobile-card {
+      padding-top: var(--space-xs);
+      border-top: var(--rule-bar) solid var(--color-rule-2);
+    }
+
+    .mobile-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--space-2xs) var(--space-xs);
+    }
+
+    .mobile-card-head .point-name {
+      font-size: var(--text-sm);
+    }
+
+    .mobile-card-head .point-coord {
+      font-size: 12px;
+    }
+
+    .mobile-choice {
+      display: inline-flex;
+      align-items: baseline;
+      gap: var(--space-2xs);
+      margin-left: auto;
+      font-family: var(--font-outlier);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--color-ink);
+    }
+
+    .mobile-options {
+      display: grid;
+      gap: 0;
+      margin-top: var(--space-2xs);
+    }
+
+    .mobile-option {
+      display: grid;
+      grid-template-columns: 4.25rem minmax(0, 1fr);
+      column-gap: var(--space-xs);
+      align-items: baseline;
+      padding: var(--space-xs);
+      border-top: var(--rule-hair) solid var(--color-rule);
+    }
+
+    .mobile-option.is-min {
+      background: color-mix(in oklab, var(--cluster) 7%, var(--color-sheet));
+    }
+
+    .mobile-option.is-chosen {
+      background: color-mix(in oklab, var(--cluster) 11%, var(--color-sheet));
+      box-shadow: inset 0 0 0 1px var(--cluster);
+    }
+
+    .mobile-option-head {
+      grid-row: 1 / span 3;
+      display: inline-flex;
+      align-items: baseline;
+      gap: var(--space-2xs);
+      font-family: var(--font-body);
+      font-size: var(--text-xs);
+      color: var(--color-muted);
+    }
+
+    .mobile-option .formula,
+    .mobile-option .arithmetic {
+      grid-column: 2;
+      font-size: 12px;
+    }
+
+    .mobile-option .min-tag {
+      grid-column: 2;
+      justify-self: start;
+    }
   }
 </style>
