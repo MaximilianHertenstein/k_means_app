@@ -2,7 +2,11 @@
 
 Interaktives Übungswerkzeug für den k-means-Algorithmus (Lloyd-Verfahren) mit Svelte 5. Datenpunkte, Startmittelpunkte und jede Iteration lassen sich Schritt für Schritt nachvollziehen.
 
+**Live-Demo:** [maximilianhertenstein.github.io/k_means_app](https://maximilianhertenstein.github.io/k_means_app/)
+
 ## Starten
+
+Voraussetzung: Node.js 24 oder neuer.
 
 ```bash
 npm install
@@ -44,37 +48,12 @@ npm run preview
 
 ## Technik
 
-Svelte 5 mit TypeScript und Vite. Die Schriften Hanken Grotesk, Newsreader und IBM Plex Mono werden über Fontsource lokal ausgeliefert. Es gibt kein Backend.
+Svelte 5 mit TypeScript und Vite, Node.js 24. Die Schriften Hanken Grotesk, Newsreader und IBM Plex Mono werden über Fontsource lokal ausgeliefert. Es gibt kein Backend.
 
 ## Deployment auf GitHub Pages
 
-Die App wird als statische Single-Page-Anwendung gebaut. Im Produktionsbuild verwendet Vite relative Asset-Pfade (`./assets/...`), damit sie unter `https://<user>.github.io/<repo>/` und unter einer eigenen Domain funktioniert.
+Die App ist unter [maximilianhertenstein.github.io/k_means_app](https://maximilianhertenstein.github.io/k_means_app/) veröffentlicht.
 
-Das lokale Git-Repository ist bereits angelegt und enthält den ersten Commit. Für die Veröffentlichung:
+Der Produktionsbuild verwendet relative Asset-Pfade (`./assets/...`) und funktioniert damit sowohl unter dem Repository-Unterpfad als auch unter einer eigenen Domain. Der Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) prüft bei jedem Push auf `main` die Typen, baut die App und veröffentlicht `dist` über GitHub Pages. Er kann auch manuell über **Actions → Deploy to GitHub Pages → Run workflow** gestartet werden.
 
-1. Auf GitHub ein neues, leeres Repository anlegen (ohne README).
-2. Im Repository unter **Settings → Pages → Build and deployment** als **Source** die Option **GitHub Actions** wählen.
-3. Remote hinzufügen und den Branch `main` pushen:
-
-   ```bash
-   git remote add origin https://github.com/<user>/<repo>.git
-   git push -u origin main
-   ```
-
-4. Der Workflow `.github/workflows/deploy.yml` läuft bei jedem Push auf `main` oder manuell über **Actions → Deploy to GitHub Pages → Run workflow**. Er installiert die Abhängigkeiten, prüft die Typen, baut die App und veröffentlicht `dist`.
-5. Die veröffentlichte URL steht anschließend im Deploy-Job und unter **Settings → Pages**.
-
-Falls Pages beim ersten Push noch nicht aktiviert war, den Workflow nach dem Umstellen der Source einmal über **Actions** manuell starten.
-
-Falls du den Quellcode ohne `.git`-Ordner weiterreichst, kann ein neues Repository so angelegt werden:
-
-```bash
-git init -b main
-git add .
-git commit -m "K-Means-Werkstatt für GitHub Pages vorbereiten"
-git remote add origin https://github.com/<user>/<repo>.git
-git push -u origin main
-```
-
-Für eine eigene Domain kann unter **Settings → Pages → Custom domain** eine Domain hinterlegt werden. Die relative Basis bleibt dabei unverändert. Das leere `public/.nojekyll` verhindert eine unnötige Jekyll-Verarbeitung durch GitHub Pages.
-
+Für eine eigene Domain kann unter **Settings → Pages → Custom domain** eine Domain hinterlegt werden. Das leere `public/.nojekyll` verhindert eine unnötige Jekyll-Verarbeitung durch GitHub Pages.
