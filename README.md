@@ -50,12 +50,21 @@ Svelte 5 mit TypeScript und Vite. Die Schriften Hanken Grotesk, Newsreader und I
 
 Die App wird als statische Single-Page-Anwendung gebaut. Im Produktionsbuild verwendet Vite relative Asset-Pfade (`./assets/...`), damit sie unter `https://<user>.github.io/<repo>/` und unter einer eigenen Domain funktioniert.
 
-1. Repository auf GitHub anlegen und den Code auf den Branch `main` pushen.
-2. Im Repository unter **Settings → Pages → Build and deployment** als **Source** die Option **GitHub Actions** wählen.
-3. Der Workflow `.github/workflows/deploy.yml` läuft bei jedem Push auf `main` oder manuell über **Actions → Deploy to GitHub Pages → Run workflow**. Er installiert die Abhängigkeiten, prüft die Typen, baut die App und veröffentlicht `dist`.
-4. Die veröffentlichte URL steht anschließend im Deploy-Job und unter **Settings → Pages**.
+Das lokale Git-Repository ist bereits angelegt und enthält den ersten Commit. Für die Veröffentlichung:
 
-Falls das Repository noch nicht existiert:
+1. Auf GitHub ein neues, leeres Repository anlegen (ohne README).
+2. Remote hinzufügen und den Branch `main` pushen:
+
+   ```bash
+   git remote add origin https://github.com/<user>/<repo>.git
+   git push -u origin main
+   ```
+
+3. Im Repository unter **Settings → Pages → Build and deployment** als **Source** die Option **GitHub Actions** wählen.
+4. Der Workflow `.github/workflows/deploy.yml` läuft bei jedem Push auf `main` oder manuell über **Actions → Deploy to GitHub Pages → Run workflow**. Er installiert die Abhängigkeiten, prüft die Typen, baut die App und veröffentlicht `dist`.
+5. Die veröffentlichte URL steht anschließend im Deploy-Job und unter **Settings → Pages**.
+
+Falls du den Quellcode ohne `.git`-Ordner weiterreichst, kann ein neues Repository so angelegt werden:
 
 ```bash
 git init -b main
