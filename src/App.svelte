@@ -20,10 +20,8 @@
     type Point,
   } from './lib/kmeans';
   import { clusterColor } from './lib/palette';
-  import MathFormula from './lib/MathFormula.svelte';
   import Plot from './lib/Plot.svelte';
   import Protocol from './lib/Protocol.svelte';
-  import { distanceFormulaTex, meanFormulaTex } from './lib/tex';
 
   type Stage = 'setup' | 'init' | 'run' | 'done';
 
@@ -208,12 +206,6 @@
   const chartTitle = $derived(
     dimension === 1 ? 'Zahlenstrahl' : dimension === 2 ? 'Streudiagramm' : 'Daten und Mittelpunkte',
   );
-  const phaseText = $derived.by(() => {
-    if (stage === 'setup') return 'Daten und k festlegen';
-    if (stage === 'init') return '2 von 4';
-    if (stage === 'done') return converged ? 'Konvergiert' : 'Iterationsgrenze';
-    return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
-  });
   const primaryLabel = $derived.by(() => {
     if (stage === 'setup') return 'Weiter';
     if (stage === 'init') return 'Iteration starten';
@@ -222,7 +214,11 @@
   });
   const canGoBack = $derived(stage !== 'setup');
   const backLabel = $derived(
-    stage === 'init' ? 'Zurück zu den Daten' : runUndoStack.length > 0 ? 'Schritt zurück' : 'Startwerte',
+    stage === 'init'
+      ? 'Zurück zu den Daten'
+      : runUndoStack.length > 0
+        ? 'Schritt zurück'
+        : 'Startwerte ändern',
   );
   const railResult = $derived.by(() => {
     if (stage === 'run') {
@@ -259,25 +255,9 @@
           ? 'Ergebnis'
           : 'Nächster Schritt',
   );
-  const dockDetail = $derived.by(() => {
-    if (stage === 'setup') {
-      const kValue = parseNumber(kDraft);
-      return `${pointsDraft.length} Punkte · k ${kValue ?? '?'}`;
-    }
-    if (stage === 'init') return `${centers.length} Startwerte`;
-    return railResult;
-  });
   const dockAlert = $derived(
     stage === 'setup' ? setupError : stage === 'init' ? centerError : '',
   );
-  const dataSummary = $derived.by(() => {
-    if (stage === 'setup') {
-      const n = pointsDraft.length;
-      const kValue = parseNumber(kDraft);
-      return { n, k: kValue, dimension };
-    }
-    return { n: points.length, k, dimension };
-  });
 
   function dimensionLabel(value: number): string {
     if (value === 1) return '1D · Zahlenstrahl';
@@ -987,18 +967,6 @@
           </details>
         </section>
       {:else}
-        <section class="rail-section rail-section--summary">
-          <div class="section-head">
-            <h2>{stage === 'init' ? 'Startwerte' : stage === 'done' ? 'Ergebnis' : 'Lauf'}</h2>
-            <span class="phase-status">{phaseText}</span>
-          </div>
-          <dl class="summary-list">
-            <div><dt>Dimension</dt><dd>{dataSummary.dimension}D</dd></div>
-            <div><dt>Punkte</dt><dd>{dataSummary.n}</dd></div>
-            <div><dt>Cluster</dt><dd>{dataSummary.k}</dd></div>
-          </dl>
-        </section>
-
         {#if stage === 'init'}
           <section class="rail-section">
             <div class="section-head">
@@ -1123,18 +1091,6 @@
                 </div>
               {/if}
 
-              <div class="formula-hint">
-                {#if pending}
-                  <span class="formula-line"><MathFormula tex={meanFormulaTex} /></span>
-                  <span class="formula-explanation">für alle Punkte p in Cluster S</span>
-                {:else}
-                  <span class="formula-line"><MathFormula tex={distanceFormulaTex(dimension)} /></span>
-                  <span class="formula-explanation">
-                    {dimension === 1 ? 'Quadrat der Differenz' : 'Summe der quadrierten Differenzen pro Dimension'}
-                  </span>
-                {/if}
-              </div>
-
             {/if}
 
             {#if stage === 'run'}
@@ -1153,8 +1109,8 @@
             <span>{dockStatusLabel}</span>
             {#if dockAlert}
               <strong class="dock-alert">{dockAlert}</strong>
-            {:else if dockDetail}
-              <strong>{dockDetail}</strong>
+            {:else if railResult}
+              <strong>{railResult}</strong>
             {/if}
           </div>
           <div class="action-dock-controls">
@@ -1491,10 +1447,6 @@
     padding-top: var(--space-md);
   }
 
-  .rail-section--summary {
-    padding-bottom: var(--space-sm);
-  }
-
   .section-head {
     display: flex;
     align-items: baseline;
@@ -1518,14 +1470,6 @@
     font-size: var(--text-xs);
     color: var(--color-muted);
     font-variant-numeric: tabular-nums;
-  }
-
-  .phase-status {
-    max-width: 14ch;
-    text-align: right;
-    font-size: 12px;
-    line-height: 1.3;
-    color: var(--color-accent-2);
   }
 
   .field-label {
@@ -1864,36 +1808,6 @@
     margin-top: var(--space-2xs);
   }
 
-  .summary-list {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin: 0;
-    border-top: var(--rule-hair) solid var(--color-rule);
-  }
-
-  .summary-list > div {
-    padding: var(--space-xs) 0 0 var(--space-sm);
-    border-left: var(--rule-hair) solid var(--color-rule);
-  }
-
-  .summary-list > div:first-child {
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  .summary-list dt {
-    font-size: 12px;
-    color: var(--color-muted);
-  }
-
-  .summary-list dd {
-    margin: 0;
-    font-family: var(--font-outlier);
-    font-size: var(--text-md);
-    color: var(--color-ink);
-    font-variant-numeric: tabular-nums;
-  }
-
   .seg {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2088,32 +2002,6 @@
   .step-track li.done .step-marker {
     border-color: var(--color-ink);
     color: var(--color-ink);
-  }
-
-  .formula-hint {
-    margin-top: var(--space-sm);
-    padding: var(--space-xs) 0 var(--space-xs) var(--space-sm);
-    border-top: var(--rule-hair) solid var(--color-rule);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
-    border-left: var(--rule-bar) solid var(--color-rule-2);
-    background: color-mix(in oklab, var(--color-paper-3) 18%, transparent);
-    color: var(--color-ink-2);
-  }
-
-  .formula-line {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
-    padding-block: var(--space-3xs);
-  }
-
-  .formula-explanation {
-    display: block;
-    margin-top: var(--space-3xs);
-    font-family: var(--font-body);
-    font-size: var(--text-xs);
-    line-height: 1.4;
-    color: var(--color-muted);
   }
 
   .stage-column {
