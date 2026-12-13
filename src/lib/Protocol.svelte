@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AssignmentResult, InitInfo, IterationRecord, Point } from './kmeans';
+  import type { AssignmentResult, InitInfo, IterationRecord, Point, UpdateResult } from './kmeans';
   import { formatCoord } from './kmeans';
   import { clusterColor } from './palette';
   import AssignmentTable from './AssignmentTable.svelte';
@@ -41,6 +41,15 @@
 
   function iterationHeading(record: IterationRecord): string {
     return `Iteration ${record.number}`;
+  }
+
+  function centerSummary(update: UpdateResult): string {
+    return update.calculations
+      .map(
+        (calculation) =>
+          `C${calculation.clusterIndex + 1}: ${formatCoord(update.centersBefore[calculation.clusterIndex])} → ${formatCoord(calculation.means)}`,
+      )
+      .join(' · ');
   }
 </script>
 
@@ -103,6 +112,7 @@
             <div class="step-block">
               <h3>2. Mittelpunkte</h3>
               <UpdateDetails update={latest.update} points={points} />
+              <p class="center-summary">{centerSummary(latest.update)}</p>
             </div>
           </div>
         </details>
@@ -137,6 +147,7 @@
                 <div class="step-block">
                   <h3>2. Mittelpunkte</h3>
                   <UpdateDetails update={record.update} points={points} />
+                  <p class="center-summary">{centerSummary(record.update)}</p>
                 </div>
               </div>
             </details>
@@ -354,6 +365,17 @@
     font-weight: 600;
     line-height: 1.25;
     color: var(--color-ink-2);
+  }
+
+  .center-summary {
+    margin-top: var(--space-sm);
+    padding-top: var(--space-xs);
+    border-top: var(--rule-hair) solid var(--color-rule);
+    font-family: var(--font-outlier);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: var(--color-ink-2);
+    overflow-wrap: anywhere;
   }
 
   .history {

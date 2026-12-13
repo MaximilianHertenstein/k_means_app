@@ -212,49 +212,8 @@
     if (stage === 'done') return 'Neue Startwerte';
     return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
   });
-  const canGoBack = $derived(stage !== 'setup');
-  const backLabel = $derived(
-    stage === 'init'
-      ? 'Zurück zu den Daten'
-      : runUndoStack.length > 0
-        ? 'Schritt zurück'
-        : 'Startwerte ändern',
-  );
-  const railResult = $derived.by(() => {
-    if (stage === 'run') {
-      if (pending) {
-        const counts = clusterMembers(pending.assignments, pending.centers.length);
-        return counts
-          .map((members, index) => `C${index + 1}: ${members.length} ${members.length === 1 ? 'Punkt' : 'Punkte'}`)
-          .join(' · ');
-      }
-      if (latest) {
-        const changed = latest.update.calculations.filter((calculation) => !calculation.unchanged);
-        if (changed.length === 0) return 'Mittelpunkte unverändert.';
-        return changed
-          .map(
-            (calculation) =>
-              `C${calculation.clusterIndex + 1}: ${formatCoord(latest.centersBefore[calculation.clusterIndex])} → ${formatCoord(calculation.means)}`,
-          )
-          .join(' · ');
-      }
-    }
-    if (stage === 'done') {
-      return converged
-        ? `Konvergiert nach ${history.length} ${history.length === 1 ? 'Iteration' : 'Iterationen'}.`
-        : `Nach ${MAX_ITERATIONS} Iterationen gestoppt.`;
-    }
-    return '';
-  });
-  const dockStatusLabel = $derived(
-    stage === 'setup'
-      ? ''
-      : stage === 'init'
-        ? 'Startwerte'
-        : railResult
-          ? 'Ergebnis'
-          : 'Nächster Schritt',
-  );
+  const canGoBack = $derived(stage === 'init' || runUndoStack.length > 0);
+  const backLabel = $derived(stage === 'init' ? 'Zurück zu den Daten' : 'Schritt zurück');
   const dockAlert = $derived(
     stage === 'setup' ? setupError : stage === 'init' ? centerError : '',
   );
@@ -377,12 +336,6 @@
     helpDialog?.close();
   }
 
-  function showProtocol() {
-    const title = document.getElementById('protocol-title');
-    title?.scrollIntoView({ block: 'start', behavior: 'auto' });
-    title?.focus({ preventScroll: true });
-  }
-
   function primaryAction() {
     if (stage === 'setup') {
       void startInitialization();
@@ -405,11 +358,7 @@
       resetToSetup();
       return;
     }
-    if (runUndoStack.length > 0) {
-      undoRunStep();
-      return;
-    }
-    requestRestartInitialization();
+    undoRunStep();
   }
 
   function handleShortcut(event: KeyboardEvent) {
@@ -1082,21 +1031,6 @@
                   <span class="step-marker">2</span> Mittelpunkte berechnen
                 </li>
               </ol>
-
-              {#if railResult}
-                <div class="rail-result" role="status" aria-live="polite">
-                  <span class="rail-result-label">Ergebnis</span>
-                  <p>{railResult}</p>
-                  <button class="btn btn--text" type="button" onclick={showProtocol}>Rechenweg ansehen</button>
-                </div>
-              {/if}
-
-            {/if}
-
-            {#if stage === 'run'}
-              <button class="btn btn--text btn--block reset-link" type="button" onclick={requestRestartInitialization}>
-                Startwerte neu wählen
-              </button>
             {/if}
           </section>
         {/if}
@@ -1105,14 +1039,9 @@
 
       <div class="action-dock" role="region" aria-label="Nächster Schritt">
         <div class="action-dock-inner">
-          {#if dockAlert || dockStatusLabel || railResult}
+          {#if dockAlert}
             <div class="action-dock-copy">
-              {#if dockStatusLabel}<span>{dockStatusLabel}</span>{/if}
-              {#if dockAlert}
-                <strong class="dock-alert">{dockAlert}</strong>
-              {:else if railResult}
-                <strong>{railResult}</strong>
-              {/if}
+              <strong class="dock-alert">{dockAlert}</strong>
             </div>
           {/if}
           <div class="action-dock-controls">
@@ -1788,10 +1717,6 @@
     outline-color: var(--color-sheet);
   }
 
-  .reset-link {
-    margin-top: var(--space-xs);
-  }
-
   .field-error {
     margin-top: var(--space-xs);
     padding-left: var(--space-xs);
@@ -2212,32 +2137,6 @@
     font-weight: 400;
     color: var(--color-muted);
     white-space: nowrap;
-  }
-
-  .rail-result {
-    display: grid;
-    gap: var(--space-2xs);
-    margin-top: var(--space-sm);
-    padding: var(--space-xs) 0;
-    border-top: var(--rule-hair) solid var(--color-rule);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
-  }
-
-  .rail-result-label {
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-  }
-
-  .rail-result p {
-    font-family: var(--font-outlier);
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--color-ink);
-    overflow-wrap: anywhere;
-  }
-
-  .rail-result .btn {
-    justify-self: start;
   }
 
   .paste-panel {
