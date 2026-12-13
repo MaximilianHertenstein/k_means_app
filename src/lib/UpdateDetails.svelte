@@ -3,16 +3,17 @@
   import { formatCoord } from './kmeans';
   import { clusterColor } from './palette';
   import MathFormula from './MathFormula.svelte';
-  import { meanEquationTex } from './tex';
+  import { meanEquationTex, meanFormulaTex } from './tex';
 
   interface Props {
     update: UpdateResult;
     points: Point[];
-    showComparison?: boolean;
   }
 
-  let { update, points, showComparison = true }: Props = $props();
+  let { update, points }: Props = $props();
 </script>
+
+<p class="sum-formula"><MathFormula tex={meanFormulaTex} /></p>
 
 <div class="mean-list">
   {#each update.calculations as calculation (calculation.clusterIndex)}
@@ -66,24 +67,15 @@
   {/each}
 </div>
 
-{#if showComparison}
-  <div class="comparison">
-    <p class="comparison-title">Vergleich mit den bisherigen Mittelpunkten</p>
-    <ul>
-      {#each update.calculations as calculation (calculation.clusterIndex)}
-        <li>
-          <span class="comparison-name">C{calculation.clusterIndex + 1}</span>
-          <span class="mono">{formatCoord(update.centersBefore[calculation.clusterIndex])}</span>
-          <span class="arrow" aria-label="wird zu">→</span>
-          <span class="mono">{formatCoord(calculation.means)}</span>
-          {#if calculation.unchanged}<span class="quiet">unverändert</span>{/if}
-        </li>
-      {/each}
-    </ul>
-  </div>
-{/if}
-
 <style>
+  .sum-formula {
+    margin-bottom: var(--space-sm);
+    padding-bottom: var(--space-xs);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
   .mean-list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -217,45 +209,4 @@
     color: var(--color-muted);
   }
 
-  .comparison {
-    margin-top: var(--space-md);
-    padding-top: var(--space-sm);
-    border-top: var(--rule-hair) solid var(--color-rule);
-  }
-
-  .comparison-title {
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-  }
-
-  ul {
-    list-style: none;
-    padding: 0;
-    margin: var(--space-2xs) 0 0;
-    display: grid;
-    gap: 2px;
-    font-size: var(--text-xs);
-  }
-
-  li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-xs);
-    color: var(--color-ink-2);
-  }
-
-  .comparison-name {
-    min-width: 1.5rem;
-    font-weight: 500;
-    color: var(--color-ink);
-  }
-
-  .arrow {
-    color: var(--color-muted);
-  }
-
-  .quiet {
-    color: var(--color-muted);
-  }
 </style>

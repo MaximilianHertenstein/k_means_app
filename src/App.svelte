@@ -11,9 +11,9 @@
     formatCoord,
     formatInputNumber,
     parseNumber,
+    randomCentersBetween,
     sameCenters,
     sampleIndices,
-    seededRandom,
     type AssignmentResult,
     type InitInfo,
     type IterationRecord,
@@ -23,7 +23,7 @@
   import MathFormula from './lib/MathFormula.svelte';
   import Plot from './lib/Plot.svelte';
   import Protocol from './lib/Protocol.svelte';
-  import { distanceFormulaTex } from './lib/tex';
+  import { distanceFormulaTex, meanFormulaTex } from './lib/tex';
 
   type Stage = 'setup' | 'init' | 'run' | 'done';
 
@@ -55,7 +55,7 @@
     k: number;
     centers: Point[];
     startCenters: Point[];
-    initMethod: 'first' | 'random' | 'manual';
+    initMethod: 'first' | 'random' | 'between' | 'manual';
     initIndices: number[] | null;
     iteration: number;
     pending: AssignmentResult | null;
@@ -64,17 +64,10 @@
     converged: boolean;
     limitReached: boolean;
     showRegions: boolean;
-    randomSeed: string;
-    autoSpeed: 'slow' | 'normal' | 'fast';
   }
 
   const STORAGE_KEY = 'k-means-werkstatt:v1';
   const DIMENSIONS = [1, 2, 3, 4, 5] as const;
-  const AUTO_DELAYS = {
-    slow: [900, 1050],
-    normal: [520, 640],
-    fast: [240, 300],
-  } as const;
 
   const EXAMPLES: Record<number, { points: number[][]; k: number }> = {
     1: {
@@ -150,11 +143,10 @@
   let k = $state(3);
   let centers = $state<Point[]>([]);
   let startCenters = $state<Point[]>([]);
-  let initMethod = $state<'first' | 'random' | 'manual'>('first');
+  let initMethod = $state<'first' | 'random' | 'between' | 'manual'>('first');
   let initIndices = $state<number[] | null>(null);
   let centerError = $state('');
   let centerErrorIndex = $state<number | null>(null);
-  let randomSeed = $state('');
 
   let iteration = $state(1);
   let pending = $state<AssignmentResult | null>(null);
@@ -164,9 +156,6 @@
   let limitReached = $state(false);
   let runUndoStack = $state<RunSnapshot[]>([]);
 
-  let autoRunning = $state(false);
-  let autoToken = 0;
-  let autoSpeed = $state<'slow' | 'normal' | 'fast'>('normal');
   let showRegions = $state(true);
   let hydrated = $state(false);
   let helpDialog = $state<HTMLDialogElement | null>(null);
@@ -214,26 +203,27 @@
   const plotAssignments = $derived(stage === 'run' || stage === 'done' ? assignments : null);
   const plotEditable = $derived(stage === 'init');
   const showConnections = $derived(stage === 'run' && pending !== null);
-  const plotIteration = $derived(pending ? pending.iteration : latest ? latest.number : 0);
   const plotMembers = $derived(clusterMembers(plotAssignments, plotCenters.length));
   const memberCounts = $derived(plotMembers.map((members) => members.length));
-  const meanFormulaTex = 'c = \\frac{1}{|S|} \\sum_{p \\in S} p';
   const chartTitle = $derived(
     dimension === 1 ? 'Zahlenstrahl' : dimension === 2 ? 'Streudiagramm' : 'Daten und Mittelpunkte',
   );
   const phaseText = $derived.by(() => {
     if (stage === 'setup') return 'Daten und k festlegen';
-    if (stage === 'init') return 'Startwerte';
+    if (stage === 'init') return '2 von 4';
     if (stage === 'done') return converged ? 'Konvergiert' : 'Iterationsgrenze';
     return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
   });
   const primaryLabel = $derived.by(() => {
-    if (stage === 'setup') return 'Startwerte festlegen';
+    if (stage === 'setup') return 'Weiter';
     if (stage === 'init') return 'Iteration starten';
     if (stage === 'done') return 'Neue Startwerte';
     return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
   });
-  const primaryDisabled = $derived(stage === 'run' && autoRunning);
+  const canGoBack = $derived(stage !== 'setup');
+  const backLabel = $derived(
+    stage === 'init' ? 'Zurück zu den Daten' : runUndoStack.length > 0 ? 'Schritt zurück' : 'Startwerte',
+  );
   const railResult = $derived.by(() => {
     if (stage === 'run') {
       if (pending) {
@@ -303,9 +293,9 @@
     return [minimum - span * 0.25, maximum + span * 0.25];
   }
 
-  function focusElement(id: string) {
+  function focusElement(id: string, block: ScrollLogicalPosition = 'center') {
     const element = document.getElementById(id);
-    element?.scrollIntoView({ block: 'center', behavior: 'auto' });
+    element?.scrollIntoView({ block, behavior: 'auto' });
     (element as HTMLInputElement | null)?.focus();
   }
 
@@ -363,7 +353,6 @@
   function undoRunStep() {
     const snapshot = runUndoStack.at(-1);
     if (!snapshot) return;
-    stopAuto();
     centers = cloneCenters(snapshot.centers);
     pending = snapshot.pending;
     assignments = snapshot.assignments ? [...snapshot.assignments] : null;
@@ -383,7 +372,7 @@
       (points.length > 0 && !sameCenters(centers, points.slice(0, k)))
     ) {
       const proceed = window.confirm(
-        'Startwerte neu wählen? Der aktuelle Lauf und das Rechenprotokoll werden verworfen. Die Datenpunkte bleiben erhalten.',
+        'Startwerte neu wählen? Der aktuelle Lauf wird verworfen. Die Datenpunkte bleiben erhalten.',
       );
       if (!proceed) return;
     }
@@ -431,6 +420,18 @@
     else doAssign();
   }
 
+  function backAction() {
+    if (stage === 'init') {
+      resetToSetup();
+      return;
+    }
+    if (runUndoStack.length > 0) {
+      undoRunStep();
+      return;
+    }
+    requestRestartInitialization();
+  }
+
   function handleShortcut(event: KeyboardEvent) {
     if (helpDialog?.open || !event.altKey || event.key !== 'Enter') return;
     const target = event.target as HTMLElement | null;
@@ -442,10 +443,8 @@
     ) {
       return;
     }
-    if (stage === 'setup' || stage === 'init' || stage === 'done' || !autoRunning) {
-      event.preventDefault();
-      primaryAction();
-    }
+    event.preventDefault();
+    primaryAction();
   }
 
   function restorePersistedState(raw: string) {
@@ -462,7 +461,10 @@
       k = Number(data.k) || 1;
       centers = data.centers.map((center) => [...center]);
       startCenters = Array.isArray(data.startCenters) ? data.startCenters.map((center) => [...center]) : [];
-      initMethod = data.initMethod === 'random' || data.initMethod === 'manual' ? data.initMethod : 'first';
+      initMethod =
+        data.initMethod === 'random' || data.initMethod === 'between' || data.initMethod === 'manual'
+          ? data.initMethod
+          : 'first';
       initIndices = Array.isArray(data.initIndices) ? data.initIndices : null;
       iteration = Number(data.iteration) || 1;
       pending = data.pending ?? null;
@@ -471,8 +473,6 @@
       converged = Boolean(data.converged);
       limitReached = Boolean(data.limitReached);
       showRegions = data.showRegions !== false;
-      randomSeed = String(data.randomSeed ?? '');
-      autoSpeed = data.autoSpeed === 'slow' || data.autoSpeed === 'fast' ? data.autoSpeed : 'normal';
     } catch {
       // Ignore malformed local state and start with the default example.
     }
@@ -512,8 +512,6 @@
       converged,
       limitReached,
       showRegions,
-      randomSeed,
-      autoSpeed,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -522,13 +520,7 @@
     }
   });
 
-  function stopAuto() {
-    autoToken += 1;
-    autoRunning = false;
-  }
-
   function resetRunState() {
-    stopAuto();
     iteration = 1;
     pending = null;
     assignments = null;
@@ -651,9 +643,9 @@
       focusElement('k-value');
       return;
     }
-    if (kValue < 1 || kValue > parsedRows.length - 1) {
+    if (kValue < 1 || kValue > parsedRows.length) {
       setupErrorTarget = 'k';
-      setupError = `k muss zwischen 1 und ${parsedRows.length - 1} liegen, also kleiner als die Anzahl der Datenpunkte.`;
+      setupError = `k muss zwischen 1 und ${parsedRows.length} liegen, also höchstens so groß wie die Anzahl der Datenpunkte.`;
       await tick();
       focusElement('k-value');
       return;
@@ -666,26 +658,19 @@
     setupUndo = null;
     applyInit('first');
     await tick();
-    focusElement('start-iterations');
+    focusElement('start-iterations', 'nearest');
   }
 
-  function applyInit(method: 'first' | 'random', seedInput?: string) {
+  function applyInit(method: 'first' | 'random' | 'between' | 'manual') {
     if (method === 'first') {
       initIndices = Array.from({ length: k }, (_, index) => index);
       centers = points.slice(0, k).map((point) => [...point]);
-      randomSeed = '';
-    } else {
-      const requestedSeed = (seedInput ?? randomSeed).trim();
-      const seedText = requestedSeed || String(Math.floor(Math.random() * 1_000_000));
-      const numericSeed = Number(seedText);
-      if (!Number.isInteger(numericSeed) || numericSeed < 0) {
-        centerError = 'Der Seed muss eine nicht-negative ganze Zahl sein.';
-        centerErrorIndex = null;
-        return;
-      }
-      randomSeed = String(numericSeed);
-      initIndices = sampleIndices(k, points.length, seededRandom(numericSeed));
+    } else if (method === 'random') {
+      initIndices = sampleIndices(k, points.length);
       centers = initIndices.map((index) => [...points[index]]);
+    } else if (method === 'between') {
+      initIndices = null;
+      centers = randomCentersBetween(points, k);
     }
     initMethod = method;
     centerError = '';
@@ -750,7 +735,7 @@
     iteration = 1;
     centerError = '';
     centerErrorIndex = null;
-    void tick().then(() => focusElement('primary-action'));
+    void tick().then(() => focusElement('primary-action', 'nearest'));
   }
 
   function doAssign() {
@@ -793,7 +778,6 @@
   }
 
   function restartInitialization() {
-    stopAuto();
     resetRunState();
     stage = 'init';
     startCenters = [];
@@ -801,7 +785,6 @@
   }
 
   function resetToSetup() {
-    stopAuto();
     if (points.length > 0) {
       pointsDraft = points.map((point) => point.map(formatInputNumber));
       kDraft = String(k);
@@ -820,7 +803,6 @@
     centerError = '';
     centerErrorIndex = null;
     setupUndo = null;
-    randomSeed = '';
   }
 
   function goToStart(event: MouseEvent) {
@@ -828,44 +810,12 @@
     event.preventDefault();
     if (stage !== 'setup') {
       const proceed = window.confirm(
-        'Zum Start zurückkehren? Der aktuelle Lauf und das Rechenprotokoll werden verworfen. Die Datenpunkte bleiben erhalten.',
+        'Zum Start zurückkehren? Der aktuelle Lauf wird verworfen. Die Datenpunkte bleiben erhalten.',
       );
       if (!proceed) return;
     }
     resetToSetup();
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }
-
-  function delay(milliseconds: number) {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
-  }
-
-  async function toggleAuto() {
-    if (autoRunning) {
-      stopAuto();
-      return;
-    }
-    if (stage !== 'run') return;
-
-    autoRunning = true;
-    const token = ++autoToken;
-    const [assignDelay, updateDelay] = AUTO_DELAYS[autoSpeed];
-
-    while (autoRunning && autoToken === token && stage === 'run') {
-      if (!pending) {
-        doAssign();
-        await tick();
-        await delay(assignDelay);
-        if (!autoRunning || autoToken !== token || stage !== 'run') break;
-      }
-      if (pending) {
-        doUpdate();
-        await tick();
-        await delay(updateDelay);
-      }
-    }
-
-    if (autoToken === token) autoRunning = false;
   }
 </script>
 
@@ -907,7 +857,7 @@
       </nav>
 
       <button class="help-trigger" type="button" onclick={openHelp} aria-haspopup="dialog">Hilfe</button>
-      {#if stage !== 'setup'}
+      {#if stage === 'run' || stage === 'done'}
         <button class="btn btn--topbar" type="button" onclick={requestEditData}>Daten bearbeiten</button>
       {/if}
     </div>
@@ -915,6 +865,7 @@
 
   <main class="workspace">
     <aside class="rail" aria-label="Eingaben und nächste Schritte">
+      <div class="rail-body">
       {#if stage === 'setup'}
         <section class="rail-section">
           <div class="section-head">
@@ -933,7 +884,6 @@
               <option value={value}>{dimensionLabel(value)}</option>
             {/each}
           </select>
-          <p class="help">Gezeichnet werden 1D und 2D; höhere Dimensionen erscheinen vollständig im Protokoll.</p>
 
           <div class="points-head" style={`--dims: ${dimension}`}>
             <span>Punkt</span>
@@ -1016,12 +966,12 @@
               aria-invalid={setupAttempted && (parseNumber(kDraft) === null || !Number.isInteger(parseNumber(kDraft)))}
               aria-describedby={setupError ? 'setup-error' : undefined}
             />
-            <span class="k-range">1 bis {Math.max(1, pointsDraft.length - 1)}</span>
+            <span class="k-range">1 bis {Math.max(1, pointsDraft.length)}</span>
           </div>
           {#if setupErrorTarget === 'k'}
             <p class="field-error" id="setup-error" role="alert">{setupError}</p>
           {/if}
-          <p class="help">k muss kleiner als die Anzahl der Datenpunkte sein. Die Startwerte wählst du im nächsten Schritt.</p>
+          <p class="help">k kann höchstens so groß wie die Anzahl der Punkte sein.</p>
 
           <details class="paste-panel">
             <summary>Punkte aus Text einfügen</summary>
@@ -1073,33 +1023,28 @@
                 onchange={() => applyInit('random')}
               />
               <label for="init-random">Zufällig</label>
+              <input
+                type="radio"
+                name="init-method"
+                id="init-between"
+                checked={initMethod === 'between'}
+                onchange={() => applyInit('between')}
+              />
+              <label for="init-between">Zufällig im Bereich</label>
+              <input
+                type="radio"
+                name="init-method"
+                id="init-manual"
+                checked={initMethod === 'manual'}
+                onchange={() => applyInit('manual')}
+              />
+              <label for="init-manual">Selbst gewählt</label>
             </fieldset>
 
-            <p class="method-note">
-              {#if initMethod === 'first'}
-                Die ersten {k} Datenpunkte in Eingabereihenfolge.
-              {:else if initMethod === 'random'}
-                Zufällig gewählte Datenpunkte: {initIndices?.map((index) => `P${index + 1}`).join(', ')}.
-              {:else}
-                Manuell angepasst. Werte im Eingabebereich eintragen oder im Diagramm ziehen.
-              {/if}
-            </p>
-
-            {#if initMethod === 'random'}
-              <div class="seed-row">
-                <label class="field-label" for="random-seed">Seed</label>
-                <input
-                  id="random-seed"
-                  class="text-input seed-input"
-                  type="text"
-                  inputmode="numeric"
-                  value={randomSeed}
-                  onchange={(event) => applyInit('random', event.currentTarget.value)}
-                  aria-describedby="seed-help"
-                />
-                <button class="btn btn--text" type="button" onclick={() => applyInit('random')}>Neu ziehen</button>
-              </div>
-              <p class="help" id="seed-help">Gleicher Seed, gleiche Startpunkte.</p>
+            {#if initMethod === 'random' || initMethod === 'between'}
+              <button class="btn btn--text" type="button" onclick={() => applyInit(initMethod)}>
+                Neu ziehen
+              </button>
             {/if}
 
             <div class="center-list">
@@ -1132,9 +1077,6 @@
               {/each}
             </div>
 
-            {#if dimension <= 2}
-              <p class="help">Die Mittelpunkte lassen sich auch direkt im Diagramm ziehen.</p>
-            {/if}
             {#if centerError && centerErrorIndex === null}
               <p class="field-error" role="alert">{centerError}</p>
             {/if}
@@ -1153,13 +1095,13 @@
                 <strong class="status-number">{history.length}</strong>
                 <span class="status-of">{history.length === 1 ? 'Iteration' : 'Iterationen'}</span>
               {:else if pending}
-                <span class="status-label">Iteration</span>
+                <span class="status-label">Aktuelle Iteration:</span>
                 <strong class="status-number">{pending.iteration}</strong>
                 <span class="status-of">Zuordnung berechnet</span>
               {:else}
-                <span class="status-label">Nächste Iteration</span>
+                <span class="status-label">Aktuelle Iteration:</span>
                 <strong class="status-number">{iteration}</strong>
-                <span class="status-of">von max. {MAX_ITERATIONS}</span>
+                <span class="status-of">Punkte zuordnen</span>
               {/if}
             </div>
 
@@ -1193,46 +1135,6 @@
                 {/if}
               </div>
 
-              <div class="auto-row">
-                <label class="field-label" for="auto-speed">Auto-Tempo</label>
-                <select id="auto-speed" class="select auto-speed" bind:value={autoSpeed}>
-                  <option value="slow">Langsam</option>
-                  <option value="normal">Normal</option>
-                  <option value="fast">Schnell</option>
-                </select>
-              </div>
-
-              <div class="rail-actions">
-                <button class="btn btn--quiet btn--block" type="button" onclick={toggleAuto} aria-pressed={autoRunning}>
-                  {autoRunning ? 'Auto stoppen' : 'Automatisch bis stabil'}
-                </button>
-                {#if runUndoStack.length > 0}
-                  <button class="btn btn--text btn--block" type="button" onclick={undoRunStep}>
-                    Schritt zurück
-                  </button>
-                {/if}
-              </div>
-            {:else}
-              <div class="done-box">
-                <h3>{converged ? 'Stabile Mittelpunkte' : 'Iterationsgrenze'}</h3>
-                <p>
-                  {#if converged}
-                    Die Mittelpunkte haben sich nicht mehr verändert. Die Zuordnung ist stabil.
-                  {:else}
-                    Nach {MAX_ITERATIONS} Iterationen wurde der Lauf gestoppt.
-                  {/if}
-                </p>
-              </div>
-              <div class="rail-actions">
-                <button class="btn btn--text btn--block" type="button" onclick={requestEditData}>
-                  Daten bearbeiten
-                </button>
-                {#if runUndoStack.length > 0}
-                  <button class="btn btn--text btn--block" type="button" onclick={undoRunStep}>
-                    Letzten Schritt zurücknehmen
-                  </button>
-                {/if}
-              </div>
             {/if}
 
             {#if stage === 'run'}
@@ -1243,51 +1145,47 @@
           </section>
         {/if}
       {/if}
-    </aside>
+      </div>
 
-    <div class="action-dock" role="region" aria-label="Nächster Schritt">
-      <div class="action-dock-inner">
-        <div class="action-dock-copy">
-          <span>{dockStatusLabel}</span>
-          {#if dockAlert}
-            <strong class="dock-alert">{dockAlert}</strong>
-          {:else if dockDetail}
-            <strong>{dockDetail}</strong>
-          {/if}
-        </div>
-        <div class="action-dock-controls">
-          {#if autoRunning}
-            <button class="btn btn--quiet" type="button" onclick={toggleAuto}>Stopp</button>
-          {/if}
-          <button
-            id={stage === 'init' ? 'start-iterations' : stage === 'run' ? 'primary-action' : undefined}
-            class="btn btn--primary"
-            type="button"
-            onclick={primaryAction}
-            disabled={primaryDisabled}
-            aria-keyshortcuts="Alt+Enter"
-            title="Alt+Enter"
-          >
-            {primaryLabel}
-          </button>
+      <div class="action-dock" role="region" aria-label="Nächster Schritt">
+        <div class="action-dock-inner">
+          <div class="action-dock-copy">
+            <span>{dockStatusLabel}</span>
+            {#if dockAlert}
+              <strong class="dock-alert">{dockAlert}</strong>
+            {:else if dockDetail}
+              <strong>{dockDetail}</strong>
+            {/if}
+          </div>
+          <div class="action-dock-controls">
+            {#if canGoBack}
+              <button class="btn btn--quiet action-dock-back" type="button" onclick={backAction}>
+                {backLabel}
+              </button>
+            {/if}
+            <button
+              id={stage === 'init' ? 'start-iterations' : stage === 'run' ? 'primary-action' : undefined}
+              class="btn btn--primary action-dock-primary"
+              type="button"
+              onclick={primaryAction}
+              aria-keyshortcuts="Alt+Enter"
+              title="Alt+Enter"
+            >
+              {primaryLabel}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </aside>
 
     <div class="stage-column">
       <section class="panel plot-panel" aria-labelledby="plot-title">
         <header class="panel-head">
           <div>
             <h2 id="plot-title">{chartTitle}</h2>
-            <p class="panel-sub">
-              {#if stage === 'setup'}
-                Vorschau der eingegebenen Punkte.
-              {:else if stage === 'init'}
-                Mittelpunkte im Diagramm ziehen oder im Eingabebereich eintragen.
-              {:else}
-                Punkte, Cluster und Mittelpunkte im aktuellen Schritt.
-              {/if}
-            </p>
+            {#if stage === 'init'}
+              <p class="panel-sub">Mittelpunkte im Diagramm ziehen oder im Eingabebereich eintragen.</p>
+            {/if}
           </div>
           {#if dimension <= 2 && plotCenters.length > 0}
             <label class="check-control">
@@ -1327,7 +1225,6 @@
               ghostCenters={ghostCenters}
               ghostLabel={ghostLabel}
               showConnections={showConnections}
-              iteration={plotIteration}
               onCenterMove={moveCenter}
             />
           </div>
@@ -1362,10 +1259,6 @@
           {/if}
         {:else}
           <div class="vector-view">
-            <p class="vector-note">
-              Für {dimension} Dimensionen gibt es keine zweidimensionale Grafik. Alle Abstände und Mittelwerte
-              stehen vollständig im Rechenprotokoll.
-            </p>
             <div class="vector-columns">
               <section>
                 <h3>Datenpunkte</h3>
@@ -1393,24 +1286,18 @@
         {/if}
       </section>
 
-      <Protocol
-        stage={stage}
-        points={protocolPoints}
-        totalPointCount={stage === 'setup' ? pointsDraft.length : points.length}
-        centers={protocolCenters}
-        init={initInfo}
-        pending={pending}
-        history={history}
-        converged={converged}
-        limitReached={limitReached}
-        clusterCount={stage === 'setup' ? Math.max(1, Number(kDraft) || 1) : k}
-      />
-
-      <p class="method-note">
-        Quadrierter euklidischer Abstand, Mittelwert pro Dimension, Abbruch bei unveränderten Mittelpunkten.
-        Leere Cluster behalten ihren bisherigen Mittelpunkt; bei gleich großen Abständen gewinnt der kleinere
-        Clusterindex.
-      </p>
+      {#if stage !== 'setup'}
+        <Protocol
+          {stage}
+          points={protocolPoints}
+          centers={protocolCenters}
+          init={initInfo}
+          {pending}
+          {history}
+          {converged}
+          {limitReached}
+        />
+      {/if}
     </div>
   </main>
 
@@ -1433,7 +1320,7 @@
       <dt>Konvergenz</dt>
       <dd>Die Mittelpunkte ändern sich nicht mehr. Dann ist die Zuordnung stabil und der Lauf endet.</dd>
       <dt>k</dt>
-      <dd>Die gewünschte Anzahl der Cluster. k muss kleiner als die Anzahl der Datenpunkte sein.</dd>
+      <dd>Die gewünschte Anzahl der Cluster. k kann höchstens so groß wie die Anzahl der Datenpunkte sein.</dd>
     </dl>
     <button class="btn btn--quiet" type="button" onclick={closeHelp}>Schließen</button>
   </dialog>
@@ -1444,7 +1331,6 @@
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
-    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
   }
 
   .topbar {
@@ -1580,10 +1466,18 @@
   .rail {
     position: sticky;
     top: var(--space-md);
+    display: flex;
+    flex-direction: column;
     max-height: calc(100dvh - var(--space-xl));
-    overflow-y: auto;
+    overflow: hidden;
     background: var(--color-paper-2);
     border-top: var(--rule-bar) solid var(--color-rule-2);
+  }
+
+  .rail-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     padding: var(--space-md) var(--space-lg) var(--space-lg);
     scrollbar-width: thin;
   }
@@ -2001,9 +1895,9 @@
   }
 
   .seg {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
     margin: var(--space-2xs) 0 0;
     padding: 0;
     border: 0;
@@ -2026,15 +1920,18 @@
   }
 
   .seg label {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: center;
     min-height: 40px;
-    padding: 0 var(--space-sm);
+    padding: var(--space-3xs) var(--space-xs);
     border: 1px solid var(--color-rule);
     background: transparent;
     color: var(--color-ink-2);
     font-family: var(--font-display);
     font-size: var(--text-xs);
+    line-height: 1.2;
+    text-align: center;
     cursor: pointer;
     transition:
       background-color var(--dur-micro) var(--ease-out),
@@ -2045,9 +1942,16 @@
     border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   }
 
+  .seg label:nth-of-type(2) {
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  }
+
+  .seg label:nth-of-type(3) {
+    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  }
+
   .seg label:last-of-type {
     border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-    border-left: 0;
   }
 
   .seg input:checked + label {
@@ -2064,13 +1968,6 @@
   .seg label:hover {
     background: color-mix(in oklab, var(--color-paper-3) 30%, transparent);
     color: var(--color-ink);
-  }
-
-  .method-note {
-    margin-top: var(--space-xs);
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-    line-height: 1.4;
   }
 
   .center-list {
@@ -2219,22 +2116,6 @@
     color: var(--color-muted);
   }
 
-  .done-box {
-    margin-top: var(--space-sm);
-    padding: var(--space-sm) 0 var(--space-sm) var(--space-sm);
-    border-left: var(--rule-bar) solid var(--color-accent);
-  }
-
-  .done-box h3 {
-    font-size: var(--text-md);
-  }
-
-  .done-box p {
-    margin-top: var(--space-2xs);
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-  }
-
   .stage-column {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -2380,12 +2261,6 @@
     padding-top: var(--space-sm);
   }
 
-  .vector-note {
-    max-width: 68ch;
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-  }
-
   .vector-columns {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2429,23 +2304,13 @@
     color: var(--color-ink);
   }
 
-  .method-note {
-    max-width: 72ch;
-    padding-left: var(--space-sm);
-    border-left: var(--rule-hair) solid var(--color-rule-2);
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-    line-height: 1.5;
-  }
-
   .empty-note {
     padding: var(--space-sm) 0;
     font-size: var(--text-xs);
     color: var(--color-muted);
   }
 
-  .list-hint,
-  .seed-row + .help {
+  .list-hint {
     margin-top: var(--space-2xs);
   }
 
@@ -2457,41 +2322,6 @@
     font-weight: 400;
     color: var(--color-muted);
     white-space: nowrap;
-  }
-
-  .seed-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2xs) var(--space-xs);
-    margin-top: var(--space-xs);
-  }
-
-  .seed-row .field-label {
-    margin: 0;
-  }
-
-  .seed-input {
-    width: 7rem;
-    text-align: right;
-  }
-
-  .auto-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-xs);
-    margin-top: var(--space-sm);
-  }
-
-  .auto-row .field-label {
-    margin: 0;
-  }
-
-  .auto-speed {
-    width: auto;
-    min-width: 7rem;
-    margin: 0;
   }
 
   .rail-result {
@@ -2628,56 +2458,49 @@
   }
 
   .action-dock {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: var(--z-sticky);
-    background: var(--color-sheet);
+    flex: 0 0 auto;
+    background: var(--color-paper-2);
     border-top: var(--rule-bar) solid var(--color-ink);
   }
 
   .action-dock-inner {
-    display: flex;
-    align-items: center;
-    gap: var(--space-md);
-    width: 100%;
-    max-width: var(--container);
-    margin-inline: auto;
-    padding: var(--space-xs) var(--gutter);
+    display: grid;
+    gap: var(--space-xs);
+    padding: var(--space-sm) var(--space-lg);
   }
 
   .action-dock-copy {
-    display: flex;
-    flex: 1 1 auto;
-    align-items: baseline;
-    gap: var(--space-sm);
+    display: grid;
+    gap: 2px;
     min-width: 0;
     font-size: 12px;
     color: var(--color-muted);
   }
 
   .action-dock-copy strong {
-    overflow: hidden;
     font-family: var(--font-outlier);
     font-weight: 400;
+    line-height: 1.4;
     color: var(--color-ink-2);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .action-dock-copy .dock-alert {
-    overflow: visible;
     font-family: var(--font-body);
     color: var(--color-error-ink);
-    text-overflow: clip;
-    white-space: normal;
   }
 
   .action-dock-controls {
-    display: flex;
-    flex: 0 0 auto;
-    gap: var(--space-xs);
+    display: grid;
+    gap: var(--space-2xs);
+  }
+
+  .action-dock-controls .btn {
+    width: 100%;
+  }
+
+  .action-dock-primary {
+    min-height: 44px;
   }
 
   @media (min-width: 62.01rem) {
@@ -2700,7 +2523,11 @@
 
   @media (max-width: 62rem) {
     .app-shell {
-      padding-bottom: calc(6.75rem + env(safe-area-inset-bottom));
+      padding-bottom: calc(8rem + env(safe-area-inset-bottom));
+    }
+
+    .btn--topbar {
+      margin-left: auto;
     }
 
     .workspace {
@@ -2709,8 +2536,14 @@
 
     .rail {
       position: static;
+      display: block;
       max-height: none;
       overflow: visible;
+    }
+
+    .rail-body {
+      overflow: visible;
+      padding: var(--space-md) var(--space-lg) var(--space-lg);
     }
 
     .points-list {
@@ -2719,22 +2552,54 @@
       scrollbar-gutter: auto;
     }
 
+    .action-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: var(--z-sticky);
+      background: var(--color-sheet);
+    }
+
     .action-dock-inner {
+      display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: var(--space-2xs) var(--space-xs);
+      width: 100%;
+      max-width: var(--container);
+      margin-inline: auto;
+      padding: var(--space-xs) var(--gutter);
       padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom));
     }
 
     .action-dock-copy {
+      display: flex;
       flex: 1 0 100%;
+      align-items: baseline;
       justify-content: space-between;
+      gap: var(--space-sm);
+    }
+
+    .action-dock-copy strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .action-dock-copy .dock-alert {
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
     }
 
     .action-dock-controls {
+      display: flex;
       width: 100%;
     }
 
     .action-dock-controls .btn {
+      width: auto;
       flex: 1 1 auto;
     }
   }

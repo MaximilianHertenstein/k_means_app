@@ -23,25 +23,24 @@ npm run preview
 ## Funktionen
 
 - Startet mit einem 1D-Beispiel; Dimension von 1 bis 5 einstellbar.
-- Datenpunkte komfortabel in einer Tabelle eingeben, per Text einfügen oder einzeln ergänzen; k muss kleiner als die Anzahl der Punkte sein.
-- Startmittelpunkte auf drei Wegen festlegen:
+- Datenpunkte komfortabel in einer Tabelle eingeben, per Text einfügen oder einzeln ergänzen; k kann höchstens so groß wie die Anzahl der Punkte sein.
+- Startmittelpunkte auf vier Wegen festlegen:
   - erste k Datenpunkte,
-  - zufällig aus den Datenpunkten (ohne Zurücklegen, mit reproduzierbarem Seed),
-  - manuell über Zahleneingaben oder Ziehen im Diagramm.
+  - zufällig aus den Datenpunkten (ohne Zurücklegen),
+  - zufällig im Bereich der Datenpunkte,
+  - selbst gewählt über Zahleneingaben oder Ziehen im Diagramm.
 - Schritt zurück, Rückgängig für Datenänderungen und Bestätigung vor dem Verwerfen eines Laufs.
 - Automatisches Speichern des Arbeitsstands im Browser; nach einem Reload geht der Lauf nicht verloren.
 - Begriffshilfe über „Hilfe“ im Kopfbereich.
 - Iterationen einzeln ausführen:
   1. Punkte dem nächstgelegenen Mittelpunkt zuordnen,
   2. Mittelpunkte als Mittelwert der zugeordneten Punkte neu berechnen.
-- Alternativ automatisch bis zur Konvergenz laufen lassen (höchstens 100 Iterationen, mit einstellbarem Tempo).
-- Vollständiges Rechenprotokoll:
+- Vollständiger Rechenweg:
   - quadrierter euklidischer Abstand jedes Punktes zu jedem Cluster mit ausgeschriebener Rechnung,
-  - kleinster Abstand und daraus folgende Zuordnung,
-  - explizite Übersicht, welche Punkte zu welchem Cluster gehören,
+  - daraus folgende Zuordnung und Übersicht, welche Punkte zu welchem Cluster gehören,
   - Mittelwertbildung pro Cluster und Dimension als LaTeX-Bruch (KaTeX),
   - Vergleich alter und neuer Mittelpunkte sowie Konvergenzhinweis.
-- Visualisierung für 1D und 2D mit Achsen, Cluster-Regionen, Mittelpunkten und Zuordnungslinien. Höhere Dimensionen werden als Vektoren und im Protokoll dargestellt.
+- Visualisierung für 1D und 2D mit Achsen, Cluster-Regionen, Mittelpunkten und Zuordnungslinien. Höhere Dimensionen werden als Vektoren und im Rechenweg dargestellt.
 
 ## Fachliche Hinweise
 

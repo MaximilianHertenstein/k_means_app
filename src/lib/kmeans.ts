@@ -58,7 +58,7 @@ export interface IterationRecord {
 }
 
 export interface InitInfo {
-  method: 'first' | 'random' | 'manual';
+  method: 'first' | 'random' | 'between' | 'manual';
   indices: number[] | null;
   centers: Point[];
 }
@@ -260,13 +260,23 @@ export function sampleIndices(
   return indices.slice(0, count).sort((a, b) => a - b);
 }
 
-export function seededRandom(seed: number): () => number {
-  let state = Math.trunc(seed) >>> 0;
-  return () => {
-    state += 0x6d2b79f5;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
+export function randomCentersBetween(
+  points: Point[],
+  count: number,
+  random: () => number = Math.random,
+): Point[] {
+  const dimension = points[0]?.length ?? 0;
+  const minima = Array.from({ length: dimension }, (_, dimensionIndex) =>
+    Math.min(...points.map((point) => point[dimensionIndex])),
+  );
+  const maxima = Array.from({ length: dimension }, (_, dimensionIndex) =>
+    Math.max(...points.map((point) => point[dimensionIndex])),
+  );
+
+  return Array.from({ length: count }, () =>
+    minima.map((minimum, dimensionIndex) => {
+      const span = maxima[dimensionIndex] - minimum;
+      return Math.round((minimum + random() * span) * 1000) / 1000;
+    }),
+  );
 }

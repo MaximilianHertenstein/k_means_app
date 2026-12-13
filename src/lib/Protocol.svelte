@@ -9,28 +9,15 @@
   interface Props {
     stage: 'setup' | 'init' | 'run' | 'done';
     points: Point[];
-    totalPointCount: number;
     centers: Point[];
     init: InitInfo | null;
     pending: AssignmentResult | null;
     history: IterationRecord[];
     converged: boolean;
     limitReached: boolean;
-    clusterCount: number;
   }
 
-  let {
-    stage,
-    points,
-    totalPointCount,
-    centers,
-    init,
-    pending,
-    history,
-    converged,
-    limitReached,
-    clusterCount,
-  }: Props = $props();
+  let { stage, points, centers, init, pending, history, converged, limitReached }: Props = $props();
 
   const latest = $derived(history.length > 0 ? history[history.length - 1] : null);
   const older = $derived(pending ? history : history.slice(0, -1));
@@ -38,6 +25,7 @@
   function methodText(info: InitInfo | null): string {
     if (!info) return '';
     if (info.method === 'manual') return 'Manuell gesetzt.';
+    if (info.method === 'between') return 'Zufällig im Bereich der Datenpunkte.';
     if (info.method === 'random') {
       return `Zufällig aus den Datenpunkten gewählt: ${info.indices?.map((index) => `P${index + 1}`).join(', ') ?? ''}.`;
     }
@@ -57,28 +45,9 @@
 </script>
 
 <section class="panel protocol" aria-labelledby="protocol-title">
-  <header class="panel-head">
-    <div>
-      <h2 id="protocol-title" tabindex="-1">Rechenprotokoll</h2>
-      <p class="panel-sub">Jeder Abstand und jeder neue Mittelpunkt als Rechnung.</p>
-    </div>
-    <p class="panel-meta">
-      <span>
-        {points.length === totalPointCount
-          ? `${points.length} Punkte`
-          : `${points.length} von ${totalPointCount} gültig`}
-      </span>
-      <span>{clusterCount} Cluster</span>
-      {#if history.length > 0}<span>{history.length} {history.length === 1 ? 'Iteration' : 'Iterationen'}</span>{/if}
-    </p>
-  </header>
+  <h2 class="visually-hidden" id="protocol-title" tabindex="-1">Rechenweg</h2>
 
-  {#if stage === 'setup'}
-    <p class="empty-state">
-      Noch keine Berechnung. Lege im Eingabebereich die Datenpunkte und k fest; danach erscheinen hier die
-      Startwerte und die Abstandstabelle.
-    </p>
-  {:else if init}
+  {#if init}
     <div class="init-record">
       <div class="init-head">
         <h3>Startwerte</h3>
@@ -93,9 +62,6 @@
           </span>
         {/each}
       </div>
-      {#if stage === 'init'}
-        <p class="init-note">Diese Werte lassen sich im Eingabebereich oder direkt im Diagramm ändern.</p>
-      {/if}
     </div>
 
     {#if stage !== 'init'}
@@ -105,20 +71,10 @@
             <h3>Iteration {pending.iteration}: Zuordnung</h3>
             <span class="step-tag">aktueller Schritt</span>
           </div>
-          <ClusterMembership points={points} centers={pending.centers} assignments={pending.assignments} />
           <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
           <AssignmentTable result={pending} label={`Abstandstabelle Iteration ${pending.iteration}`} />
-          <p class="step-note">
-            Die Mittelpunkte sind in diesem Schritt noch nicht neu berechnet. Der nächste Schritt bildet die
-            Mittelwerte der farbig markierten Cluster.
-          </p>
+          <ClusterMembership points={points} centers={pending.centers} assignments={pending.assignments} />
         </div>
-      {/if}
-
-      {#if !pending && !latest}
-        <p class="empty-state">
-          Die Startwerte stehen. Wähle „Punkte zuordnen“, um die quadrierten Abstände zu berechnen.
-        </p>
       {/if}
 
       {#if latest && !pending}
@@ -133,15 +89,15 @@
           <div class="iteration-body">
             <div class="step-block">
               <h3>1. Zuordnung</h3>
-              <ClusterMembership
-                points={points}
-                centers={latest.assignment.centers}
-                assignments={latest.assignment.assignments}
-              />
               <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
               <AssignmentTable
                 result={latest.assignment}
                 label={`Abstandstabelle Iteration ${latest.number}`}
+              />
+              <ClusterMembership
+                points={points}
+                centers={latest.assignment.centers}
+                assignments={latest.assignment.assignments}
               />
             </div>
             <div class="step-block">
@@ -167,15 +123,15 @@
               <div class="iteration-body">
                 <div class="step-block">
                   <h3>1. Zuordnung</h3>
-                  <ClusterMembership
-                    points={points}
-                    centers={record.assignment.centers}
-                    assignments={record.assignment.assignments}
-                  />
                   <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
                   <AssignmentTable
                     result={record.assignment}
                     label={`Abstandstabelle Iteration ${record.number}`}
+                  />
+                  <ClusterMembership
+                    points={points}
+                    centers={record.assignment.centers}
+                    assignments={record.assignment.assignments}
                   />
                 </div>
                 <div class="step-block">
@@ -235,57 +191,6 @@
     padding: var(--space-lg);
   }
 
-  .panel-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-sm) var(--space-lg);
-    padding-bottom: var(--space-sm);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
-  }
-
-  h2 {
-    font-size: var(--text-section);
-    line-height: 1.15;
-    text-wrap: balance;
-  }
-
-  h2:focus-visible {
-    outline: 2px solid var(--color-focus);
-    outline-offset: var(--space-2xs);
-  }
-
-  .panel-sub {
-    margin-top: var(--space-3xs);
-    max-width: 55ch;
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-  }
-
-  .panel-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-xs);
-    font-family: var(--font-outlier);
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .panel-meta span + span::before {
-    content: "·";
-    margin-right: var(--space-xs);
-    color: var(--color-rule-2);
-  }
-
-  .empty-state {
-    margin-top: var(--space-md);
-    max-width: 62ch;
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-  }
-
   .init-record {
     padding: var(--space-md) 0;
     border-bottom: var(--rule-hair) solid var(--color-rule);
@@ -303,8 +208,7 @@
     line-height: 1.25;
   }
 
-  .method,
-  .init-note {
+  .method {
     color: var(--color-muted);
     font-size: var(--text-xs);
   }
@@ -339,10 +243,6 @@
     color: var(--color-ink);
   }
 
-  .init-note {
-    margin-top: var(--space-xs);
-  }
-
   .step-block {
     padding-top: var(--space-md);
   }
@@ -367,13 +267,6 @@
     border-radius: 2px;
     color: var(--color-accent-2);
     font-size: 12px;
-  }
-
-  .step-note {
-    margin-top: var(--space-sm);
-    max-width: 64ch;
-    font-size: var(--text-xs);
-    color: var(--color-muted);
   }
 
   .iteration {

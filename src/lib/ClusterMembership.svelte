@@ -17,7 +17,6 @@
 <section class="cluster-membership" aria-label="Zuordnung der Punkte zu den Clustern">
   <div class="membership-head">
     <h4>Punkte pro Cluster</h4>
-    <span class="membership-meta">{points.length} Punkte, jeder genau einmal zugeordnet</span>
   </div>
 
   <table>
@@ -58,8 +57,6 @@
       {/each}
     </tbody>
   </table>
-
-  <p class="membership-note">Die Chips nennen die Punktnummern; die Koordinaten stehen in der Abstandstabelle darunter.</p>
 </section>
 
 <style>
@@ -83,11 +80,6 @@
     font-weight: 600;
     line-height: 1.2;
     color: var(--color-ink);
-  }
-
-  .membership-meta {
-    font-size: var(--text-xs);
-    color: var(--color-muted);
   }
 
   table {
@@ -197,12 +189,6 @@
   }
 
   .empty {
-    color: var(--color-muted);
-  }
-
-  .membership-note {
-    margin-top: var(--space-2xs);
-    font-size: var(--text-xs);
     color: var(--color-muted);
   }
 

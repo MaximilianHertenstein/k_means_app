@@ -14,7 +14,6 @@
     ghostCenters?: Point[] | null;
     ghostLabel?: string;
     showConnections?: boolean;
-    iteration?: number;
     onCenterMove?: (index: number, point: Point) => void;
   }
 
@@ -29,7 +28,6 @@
     ghostCenters = null,
     ghostLabel = 'alt',
     showConnections = false,
-    iteration = 1,
     onCenterMove,
   }: Props = $props();
 
@@ -663,16 +661,8 @@
 
 <p class="visually-hidden" role="status" aria-live="polite">{nudgeAnnouncement}</p>
 
-{#if assignments && iteration > 0 && !showConnections}
-  <p class="plot-caption">
-    {#if ghostCenters && ghostCenters.length > 0}
-      {ghostLabel === 'Start'
-        ? 'Gestrichelt: Startwerte. Rauten: Endwerte.'
-        : `Punkt- und Regionsfarben: Zuordnung aus Iteration ${iteration}. Gestrichelt: Mittelpunkte vorher.`}
-    {:else}
-      Farben: Zuordnung aus Iteration {iteration}.
-    {/if}
-  </p>
+{#if ghostCenters && ghostCenters.length > 0 && ghostLabel === 'Start'}
+  <p class="plot-caption">Gestrichelt: Startwerte. Rauten: Endwerte.</p>
 {/if}
 
 <style>

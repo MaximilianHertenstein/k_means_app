@@ -26,9 +26,6 @@
 
 <p class="formula-note">
   <MathFormula tex={distanceFormulaTex(result.centers[0]?.length ?? 1)} />
-  <span class="formula-caption">
-    Der kleinste Wert bestimmt das Cluster. Die getönte und umrandete Fläche ist das Minimum.
-  </span>
 </p>
 
 <p class="table-hint">Die Tabelle ist breit: bei schmalem Fenster seitlich scrollen.</p>
@@ -49,7 +46,6 @@
             <span class="center-coord">{formatCoord(center)}</span>
           </th>
         {/each}
-        <th scope="col" class="choice-head">Zuordnung</th>
       </tr>
     </thead>
     <tbody>
@@ -74,12 +70,6 @@
               {/if}
             </td>
           {/each}
-          <td class="choice-cell">
-            <span class="choice">
-              <span class="swatch" style={`background: ${clusterColor(row.chosenCenter)}`} aria-hidden="true"></span>
-              C{row.chosenCenter + 1}
-            </span>
-          </td>
         </tr>
       {/each}
     </tbody>
@@ -92,10 +82,6 @@
       <header class="mobile-card-head">
         <span class="point-name">P{row.pointIndex + 1}</span>
         <span class="point-coord">{formatCoord(row.cells[0].terms.map((term) => term.a))}</span>
-        <span class="mobile-choice">
-          <span class="swatch" style={`background: ${clusterColor(row.chosenCenter)}`} aria-hidden="true"></span>
-          → C{row.chosenCenter + 1}
-        </span>
       </header>
       <div class="mobile-options">
         {#each row.cells as cell (cell.centerIndex)}
@@ -119,6 +105,10 @@
           </div>
         {/each}
       </div>
+      <footer class="mobile-choice">
+        <span class="swatch" style={`background: ${clusterColor(row.chosenCenter)}`} aria-hidden="true"></span>
+        → C{row.chosenCenter + 1}
+      </footer>
     </article>
   {/each}
 </div>
@@ -135,15 +125,6 @@
     margin-bottom: var(--space-sm);
     max-width: none;
     color: var(--color-ink-2);
-  }
-
-  .formula-caption {
-    display: block;
-    margin-top: var(--space-3xs);
-    font-family: var(--font-body);
-    font-size: var(--text-xs);
-    line-height: 1.4;
-    color: var(--color-muted);
   }
 
   .table-scroll {
@@ -272,20 +253,6 @@
     color: var(--color-ink-2);
   }
 
-  .choice-head,
-  .choice-cell {
-    min-width: 6rem;
-    white-space: nowrap;
-  }
-
-  .choice {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2xs);
-    font-weight: 500;
-    color: var(--color-ink);
-  }
-
   .tie-note {
     margin-top: var(--space-sm);
     font-size: var(--text-xs);
@@ -341,10 +308,12 @@
     }
 
     .mobile-choice {
-      display: inline-flex;
-      align-items: baseline;
+      display: flex;
+      align-items: center;
       gap: var(--space-2xs);
-      margin-left: auto;
+      margin-top: var(--space-2xs);
+      padding-top: var(--space-2xs);
+      border-top: var(--rule-hair) solid var(--color-rule);
       font-family: var(--font-outlier);
       font-size: 12px;
       font-weight: 500;

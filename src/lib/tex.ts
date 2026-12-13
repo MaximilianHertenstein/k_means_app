@@ -4,6 +4,9 @@ export function texNumber(value: number): string {
   return formatNumber(value).replace(/,/g, '{,}');
 }
 
+export const meanFormulaTex =
+  'c = \\frac{1}{|S|} \\sum_{p \\in S} p = \\frac{p_1 + p_2 + \\cdots + p_{|S|}}{|S|}';
+
 export function distanceFormulaTex(dimension: number): string {
   const size = Math.max(1, dimension);
   if (size === 1) return 'd^2(p,c) = (p - c)^2';
