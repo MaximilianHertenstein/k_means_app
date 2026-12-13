@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AssignmentResult, DistanceCell } from './kmeans';
-  import { formatCoord, formatNumber } from './kmeans';
+  import { formatCoord, formatNumber, isRounded } from './kmeans';
   import { clusterColor } from './palette';
   import MathFormula from './MathFormula.svelte';
   import { distanceFormulaTex } from './tex';
@@ -14,13 +14,15 @@
 
   function formula(cell: DistanceCell): string {
     return cell.terms
-      .map((term) => `(${formatNumber(term.a)} − ${formatNumber(term.b)})²`)
+      .map(({ a, b }) => `(${formatNumber(a)} − ${b < 0 ? `(${formatNumber(b)})` : formatNumber(b)})²`)
       .join(' + ');
   }
 
   function arithmetic(cell: DistanceCell): string {
-    if (cell.terms.length === 1) return `= ${formatNumber(cell.value)}`;
-    return `= ${cell.terms.map((term) => formatNumber(term.squared)).join(' + ')} = ${formatNumber(cell.value)}`;
+    const rounded = cell.terms.some(({ a, b, squared }) => isRounded(a) || isRounded(b) || isRounded(squared));
+    const total = `${rounded || isRounded(cell.value) ? '≈' : '='} ${formatNumber(cell.value)}`;
+    if (cell.terms.length === 1) return total;
+    return `${rounded ? '≈' : '='} ${cell.terms.map((term) => formatNumber(term.squared)).join(' + ')} ${total}`;
   }
 </script>
 
@@ -115,8 +117,7 @@
 
 {#if result.hasTie}
   <p class="tie-note">
-    Bei gleichem quadriertem Abstand entscheidet die kleinere Clusternummer. Die betroffenen Zellen sind als
-    „gleichauf“ markiert; zugeordnet wird der erste Mittelpunkt.
+    Bei gleichem Abstand gewinnt die kleinere Clusternummer.
   </p>
 {/if}
 

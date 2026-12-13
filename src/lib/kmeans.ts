@@ -1,6 +1,5 @@
 export type Point = number[];
 
-export const EPSILON = 1e-9;
 export const MAX_ITERATIONS = 100;
 
 export interface DistanceTerm {
@@ -72,7 +71,8 @@ export function cloneCenters(centers: Point[]): Point[] {
 }
 
 export function nearlyEqual(a: number, b: number): boolean {
-  return Math.abs(a - b) <= EPSILON;
+  if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) return a === b;
+  return Math.abs(a - b) <= 2 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
 }
 
 export function samePoint(a: Point, b: Point): boolean {
@@ -103,6 +103,17 @@ function sumTerms(terms: DistanceTerm[]): number {
   return terms.reduce((sum, term) => sum + term.squared, 0);
 }
 
+function atMinimum(cell: DistanceCell, minimum: number): boolean {
+  if (cell.value === minimum) return true;
+  if (minimum === 0) return false;
+  // Subtracting nearby decimals (e.g. 10.2 − 10.1) loses precision before squaring.
+  const scale = cell.terms.reduce((sum, { a, b, diff, squared }) => {
+    if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) return sum + squared;
+    return sum + (Math.abs(a) + Math.abs(b)) * Math.abs(diff);
+  }, 0);
+  return cell.value - minimum <= 4 * Number.EPSILON * scale;
+}
+
 export function assignPoints(points: Point[], centers: Point[], iteration = 1): AssignmentResult {
   if (centers.length === 0) {
     throw new Error('Ohne Mittelpunkte kann keine Zuordnung berechnet werden.');
@@ -123,15 +134,11 @@ export function assignPoints(points: Point[], centers: Point[], iteration = 1): 
     });
 
     const minimum = Math.min(...cells.map((cell) => cell.value));
-    const minima = cells.filter((cell) => cell.value === minimum);
-    const chosen = cells.find((cell) => cell.value === minimum)!.centerIndex;
-
+    const minima = cells.filter((cell) => atMinimum(cell, minimum));
+    const chosen = minima[0].centerIndex;
     if (minima.length > 1) hasTie = true;
-
-    for (const cell of cells) {
-      cell.isMinimum = cell.value === minimum;
-      cell.isChosen = cell.centerIndex === chosen;
-    }
+    for (const cell of minima) cell.isMinimum = true;
+    minima[0].isChosen = true;
 
     return { pointIndex, cells, chosenCenter: chosen };
   });
@@ -150,10 +157,9 @@ export function computeUpdate(
   centers: Point[],
   assignments: number[],
 ): UpdateResult {
+  const members = clusterMembers(assignments, centers.length);
   const calculations: MeanCalculation[] = centers.map((center, clusterIndex) => {
-    const memberIndices = assignments
-      .map((assigned, pointIndex) => (assigned === clusterIndex ? pointIndex : -1))
-      .filter((index) => index >= 0);
+    const memberIndices = members[clusterIndex];
     const count = memberIndices.length;
     const dimension = center.length;
 
@@ -215,36 +221,44 @@ export function axisLabel(dimension: number): string {
   return `x${SUBSCRIPT_DIGITS[dimension] ?? String(dimension + 1)}`;
 }
 
-const numberFormatter = new Intl.NumberFormat('de-DE', {
-  maximumFractionDigits: 3,
-  minimumFractionDigits: 0,
-  useGrouping: false,
-});
+function displayValue(value: number): number {
+  const short = Number(value.toFixed(6));
+  if (nearlyEqual(value, short)) return short;
+  return Number(Math.abs(value) < 0.1 ? value.toPrecision(4) : value.toFixed(3));
+}
 
 export function formatNumber(value: number): string {
-  if (!Number.isFinite(value)) return '–';
-  const normalized = Math.abs(value) < 1e-12 ? 0 : value;
-  return numberFormatter.format(normalized);
+  return Number.isFinite(value) ? formatInputNumber(displayValue(value)) : '–';
+}
+
+export function isRounded(value: number): boolean {
+  return !nearlyEqual(value, displayValue(value));
 }
 
 export function formatInputNumber(value: number): string {
-  return formatNumber(value);
+  return String(value).replace('.', ',');
 }
 
 export function formatCoord(point: Point): string {
   return `(${point.map((value) => formatNumber(value)).join(' | ')})`;
 }
 
+// Keep squared distances in range, including for scientific notation.
+export function isCoordinate(value: unknown): value is number {
+  return typeof value === 'number' &&
+    (value === 0 || (Math.abs(value) >= 1e-140 && Math.abs(value) <= 1e150));
+}
+
 export function parseNumber(raw: string): number | null {
   const normalized = raw
     .trim()
-    .replace(/\s+/g, '')
     .replace(/−/g, '-')
     .replace(',', '.');
   if (!normalized) return null;
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(normalized)) return null;
   const value = Number(normalized);
-  return Number.isFinite(value) ? value : null;
+  if (value === 0) return /[1-9]/.test(normalized.split(/e/i)[0]) ? null : 0;
+  return isCoordinate(value) ? value : null;
 }
 
 export function sampleIndices(
@@ -276,7 +290,9 @@ export function randomCentersBetween(
   return Array.from({ length: count }, () =>
     minima.map((minimum, dimensionIndex) => {
       const span = maxima[dimensionIndex] - minimum;
-      return Math.round((minimum + random() * span) * 1000) / 1000;
+      const sample = minimum + random() * span;
+      const rounded = span < 0.001 ? sample : Math.round(sample * 1000) / 1000;
+      return Math.max(minimum, Math.min(maxima[dimensionIndex], rounded));
     }),
   );
 }

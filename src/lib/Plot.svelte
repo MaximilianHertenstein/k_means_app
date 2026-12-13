@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Point } from './kmeans';
-  import { axisLabel, clusterMembers, formatCoord, formatNumber } from './kmeans';
+  import { axisLabel, formatCoord, formatNumber, samePoint } from './kmeans';
   import { clusterColor } from './palette';
 
   interface Props {
@@ -34,7 +34,7 @@
   let svgElement = $state<SVGSVGElement | null>(null);
   let frameWidth = $state(0);
   let dragging = $state<number | null>(null);
-  let frozenDomain = $state<{ x: [number, number]; y: [number, number] } | null>(null);
+  let frozenDomain = $state.raw<{ xAxis: Axis; yAxis: Axis } | null>(null);
   let nudgeAnnouncement = $state('');
 
   const isTwoDimensional = $derived(dimension === 2);
@@ -59,17 +59,18 @@
   const axisY1D = $derived(height - 112);
   const centerY1D = $derived(height - 54);
   const rowY1D = $derived([0, 1, 2, 3].map((row) => axisY1D - 28 * (row + 1)));
-  const yAxisTitleX = $derived(Math.max(14, margin.left - 43));
 
-  function niceAxis(min: number, max: number, targetTicks = 6) {
+  type Axis = { min: number; max: number; ticks: number[] };
+
+  function niceAxis(min: number, max: number, targetTicks = 6): Axis {
     if (!Number.isFinite(min) || !Number.isFinite(max)) {
       return { min: 0, max: 10, ticks: [0, 2, 4, 6, 8, 10] };
     }
 
     let low = min;
     let high = max;
-    if (Math.abs(high - low) < 1e-9) {
-      const padding = Math.max(1, Math.abs(high) * 0.5);
+    if (high - low <= Math.abs(high) * 1e-12) {
+      const padding = Math.abs(high) * 0.5 || 1;
       low -= padding;
       high += padding;
     }
@@ -92,7 +93,9 @@
     const start = Math.floor(low / step) * step;
     const end = Math.ceil(high / step) * step;
     const ticks: number[] = [];
-    for (let value = start; value <= end + step / 2; value += step) {
+    const intervals = Math.round((end - start) / step);
+    for (let i = 0; i <= intervals; i++) {
+      const value = start + i * step;
       ticks.push(Math.abs(value) < step / 1000 ? 0 : value);
     }
 
@@ -104,6 +107,7 @@
   }
 
   const geometry = $derived.by(() => {
+    if (frozenDomain) return frozenDomain;
     const allX: number[] = [];
     const allY: number[] = [];
     for (const point of points) {
@@ -119,26 +123,10 @@
       if (dimension === 2) allY.push(center[1]);
     }
 
-    const xAxis = frozenDomain
-      ? { min: frozenDomain.x[0], max: frozenDomain.x[1], ticks: [] as number[] }
-      : niceAxis(Math.min(...allX), Math.max(...allX), tickTarget);
-    const yAxis = frozenDomain
-      ? { min: frozenDomain.y[0], max: frozenDomain.y[1], ticks: [] as number[] }
-      : dimension === 2
-        ? niceAxis(Math.min(...allY), Math.max(...allY), tickTarget)
-        : { min: 0, max: 1, ticks: [] as number[] };
-
-    if (frozenDomain) {
-      xAxis.ticks = [];
-      const roughX = (xAxis.max - xAxis.min) / tickTarget;
-      for (let i = 0; i <= tickTarget; i += 1) xAxis.ticks.push(xAxis.min + roughX * i);
-      if (dimension === 2) {
-        const roughY = (yAxis.max - yAxis.min) / Math.max(3, tickTarget - 1);
-        for (let i = 0; i <= Math.max(3, tickTarget - 1); i += 1) {
-          yAxis.ticks.push(yAxis.min + roughY * i);
-        }
-      }
-    }
+    const xAxis = niceAxis(Math.min(...allX), Math.max(...allX), tickTarget);
+    const yAxis = dimension === 2
+      ? niceAxis(Math.min(...allY), Math.max(...allY), tickTarget)
+      : { min: 0, max: 1, ticks: [] };
 
     return { xAxis, yAxis };
   });
@@ -163,7 +151,6 @@
     return min + ((margin.top + plotHeight - pixel) / plotHeight) * (max - min);
   }
 
-  const members = $derived(clusterMembers(assignments, centers.length));
   const pointPositions = $derived.by(() => {
     if (isTwoDimensional) {
       return points.map((point) => ({ x: scaleX(point[0]), y: scaleY(point[1]) }));
@@ -194,12 +181,6 @@
   );
 
   const regionSource = $derived(regionCenters && regionCenters.length > 0 ? regionCenters : centers);
-  const regionPositions = $derived(
-    regionSource.map((center) => ({
-      x: scaleX(center[0]),
-      y: isTwoDimensional ? scaleY(center[1]) : centerY1D,
-    })),
-  );
 
   const ghostPositions = $derived(
     (ghostCenters ?? []).map((center) => ({
@@ -223,12 +204,10 @@
   function clipPolygon(polygon: Vec[], center: Vec, other: Vec): Vec[] {
     const dx = other.x - center.x;
     const dy = other.y - center.y;
-    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return polygon;
-
     const midpointX = (center.x + other.x) / 2;
     const midpointY = (center.y + other.y) / 2;
     const inside = (point: Vec) =>
-      (point.x - midpointX) * dx + (point.y - midpointY) * dy <= 1e-9;
+      (point.x - midpointX) * dx + (point.y - midpointY) * dy <= 0;
     const result: Vec[] = [];
 
     for (let index = 0; index < polygon.length; index += 1) {
@@ -240,7 +219,7 @@
       if (currentInside !== previousInside) {
         const denom =
           (previous.x - current.x) * dx + (previous.y - current.y) * dy;
-        if (Math.abs(denom) > 1e-9) {
+        if (denom !== 0) {
           const t =
             ((midpointX - current.x) * dx + (midpointY - current.y) * dy) / denom;
           result.push({
@@ -256,11 +235,19 @@
   }
 
   const regions = $derived.by(() => {
-    if (!showRegions || regionPositions.length === 0) return [];
+    if (!showRegions || regionSource.length === 0) return [];
+    // Coincident centers always lose to the first one, just as in assignPoints.
+    const seen = new Set<string>();
+    const unique = regionSource.flatMap(([x, y], index) => {
+      const key = `${x},${y}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ x, y, index }];
+    });
 
     if (!isTwoDimensional) {
-      const ordered = regionPositions
-        .map((position, index) => ({ x: position.x, index }))
+      const ordered = unique
+        .map(({ x, index }) => ({ x: scaleX(x), index }))
         .sort((a, b) => a.x - b.x);
       return ordered.map((entry, orderedIndex) => {
         const previous = ordered[orderedIndex - 1];
@@ -270,38 +257,43 @@
         return {
           index: entry.index,
           path: `M ${left} ${margin.top} L ${right} ${margin.top} L ${right} ${height - margin.bottom} L ${left} ${height - margin.bottom} Z`,
-          label: {
-            x: Math.min(right - 18, Math.max(left + 18, (left + right) / 2)),
-            y: margin.top + 18,
-          },
+          label: right - left < 24 ? null : { x: (left + right) / 2, y: margin.top + 18 },
         };
       });
     }
 
-    return regionPositions.map((center, index) => {
+    // Clip in data coordinates: one x unit and one y unit need not be equally wide on screen.
+    const { xAxis, yAxis } = geometry;
+    const markers = [...pointPositions, ...centerPositions];
+    return unique.map((center) => {
+      const { index } = center;
       let polygon: Vec[] = [
-        { x: margin.left, y: margin.top },
-        { x: margin.left + plotWidth, y: margin.top },
-        { x: margin.left + plotWidth, y: margin.top + plotHeight },
-        { x: margin.left, y: margin.top + plotHeight },
+        { x: xAxis.min, y: yAxis.max },
+        { x: xAxis.max, y: yAxis.max },
+        { x: xAxis.max, y: yAxis.min },
+        { x: xAxis.min, y: yAxis.min },
       ];
-      regionPositions.forEach((other, otherIndex) => {
-        if (otherIndex !== index) polygon = clipPolygon(polygon, center, other);
+      unique.forEach((other) => {
+        if (other !== center) polygon = clipPolygon(polygon, center, other);
       });
       if (polygon.length < 3) return { index, path: '', label: null };
+      polygon = polygon.map(({ x, y }) => ({ x: scaleX(x), y: scaleY(y) }));
       const centroid = polygon.reduce(
         (sum, vertex) => ({ x: sum.x + vertex.x / polygon.length, y: sum.y + vertex.y / polygon.length }),
         { x: 0, y: 0 },
       );
+      // Move crowded labels toward a vertex while keeping them inside the convex region.
+      const candidates = [centroid, ...polygon.map(({ x, y }) => ({
+        x: (centroid.x + x) / 2, y: (centroid.y + y) / 2,
+      }))];
+      const label = candidates.find(({ x, y }) =>
+        !markers.some((p) => Math.abs(x - p.x) < 27 && Math.abs(y - p.y) < 24));
       return {
         index,
         path: polygon
           .map((point, pointIndex) => `${pointIndex === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
           .join(' ') + ' Z',
-        label: {
-          x: Math.min(margin.left + plotWidth - 18, Math.max(margin.left + 18, centroid.x)),
-          y: Math.min(margin.top + plotHeight - 10, Math.max(margin.top + 22, centroid.y - 22)),
-        },
+        label,
       };
     });
   });
@@ -318,18 +310,20 @@
   }
 
   function startDrag(event: PointerEvent, index: number) {
-    if (!editable || !svgElement) return;
-    frozenDomain = {
-      x: [geometry.xAxis.min, geometry.xAxis.max],
-      y: [geometry.yAxis.min, geometry.yAxis.max],
-    };
+    if (!editable || !svgElement || !event.isPrimary || event.button !== 0) return;
+    frozenDomain = geometry;
     dragging = index;
     svgElement.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
 
+  function roundOnAxis(value: number, axis: Axis) {
+    const digits = Math.max(2, 3 - Math.floor(Math.log10(axis.max - axis.min)));
+    return digits > 100 ? value : Number(value.toFixed(digits));
+  }
+
   function moveDrag(event: PointerEvent) {
-    if (dragging === null || !editable) return;
+    if (dragging === null || !editable || !event.isPrimary) return;
     const position = pointerPosition(event);
     if (!position) return;
 
@@ -337,23 +331,22 @@
       Math.max(invertX(Math.min(Math.max(position.x, margin.left), margin.left + plotWidth)), geometry.xAxis.min),
       geometry.xAxis.max,
     );
-    const roundedX = Math.round(x * 100) / 100;
     const point = [...centers[dragging]];
-    point[0] = roundedX;
+    point[0] = roundOnAxis(x, geometry.xAxis);
 
     if (isTwoDimensional) {
       const y = Math.min(
         Math.max(invertY(Math.min(Math.max(position.y, margin.top), margin.top + plotHeight)), geometry.yAxis.min),
         geometry.yAxis.max,
       );
-      point[1] = Math.round(y * 100) / 100;
+      point[1] = roundOnAxis(y, geometry.yAxis);
     }
 
     onCenterMove?.(dragging, point);
   }
 
   function endDrag(event: PointerEvent) {
-    if (dragging === null || !svgElement) return;
+    if (dragging === null || !svgElement || !event.isPrimary) return;
     if (svgElement.hasPointerCapture(event.pointerId)) {
       svgElement.releasePointerCapture(event.pointerId);
     }
@@ -365,6 +358,7 @@
     if (!editable) return;
     const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
     if (!keys.includes(event.key)) return;
+    if (!isTwoDimensional && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) return;
     event.preventDefault();
 
     const multiplier = event.shiftKey ? 0.1 : 1;
@@ -379,9 +373,13 @@
     if (isTwoDimensional && event.key === 'ArrowUp') point[1] = Math.min(geometry.yAxis.max, point[1] + stepY);
     if (isTwoDimensional && event.key === 'ArrowDown') point[1] = Math.max(geometry.yAxis.min, point[1] - stepY);
 
-    const updated = point.map((value) => Math.round(value * 100) / 100);
-    nudgeAnnouncement = `${centerLabel(index)}: ${formatCoord(updated)}`;
-    onCenterMove?.(index, updated);
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      point[1] = roundOnAxis(point[1], geometry.yAxis);
+    } else {
+      point[0] = roundOnAxis(point[0], geometry.xAxis);
+    }
+    nudgeAnnouncement = `${centerLabel(index)}: ${formatCoord(point)}`;
+    onCenterMove?.(index, point);
   }
 
   function centerLabel(index: number): string {
@@ -498,11 +496,10 @@
         {axisLabel(0)}
       </text>
       <text
-        x={yAxisTitleX}
-        y={margin.top}
+        x={margin.left}
+        y={margin.top - 10}
         class="axis-title"
         text-anchor="middle"
-        transform={`rotate(-90 ${yAxisTitleX} ${margin.top + plotHeight / 2})`}
       >
         {axisLabel(1)}
       </text>
@@ -545,7 +542,7 @@
 
   <g class="ghosts" aria-hidden="true">
     {#each ghostPositions as ghost, index}
-      {#if ghostPositions[index]}
+      {#if ghostCenters && !samePoint(ghostCenters[index], centers[index])}
         <circle cx={ghost.x} cy={ghost.y} r="7" class="ghost-center" />
         <line
           x1={ghost.x}
@@ -792,7 +789,7 @@
     pointer-events: all;
   }
 
-  .draggable .center-hit {
+  .draggable {
     cursor: grab;
     touch-action: none;
   }
@@ -801,12 +798,12 @@
     cursor: grabbing;
   }
 
-  .center:focus-visible {
+  .draggable:focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
 
-  .center:focus-visible .center-hit {
+  .draggable:focus-visible .center-hit {
     stroke: var(--color-focus);
     stroke-width: 2;
   }

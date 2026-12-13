@@ -23,14 +23,14 @@ npm run preview
 ## Funktionen
 
 - Startet mit einem 1D-Beispiel; Dimension von 1 bis 5 einstellbar.
-- Datenpunkte komfortabel in einer Tabelle eingeben, per Text einfügen oder einzeln ergänzen; k kann höchstens so groß wie die Anzahl der Punkte sein.
+- Datenpunkte einzeln oder als Text eingeben. Bei n Punkten gilt 1 ≤ k ≤ n.
 - Startmittelpunkte auf vier Wegen festlegen:
   - erste k Datenpunkte,
   - zufällig aus den Datenpunkten (ohne Zurücklegen),
   - zufällig im Bereich der Datenpunkte,
   - selbst gewählt über Zahleneingaben oder Ziehen im Diagramm.
 - Schritt zurück, Rückgängig für Datenänderungen und Bestätigung vor dem Verwerfen eines Laufs.
-- Automatisches Speichern des Arbeitsstands im Browser; nach einem Reload geht der Lauf nicht verloren.
+- Der Browser speichert Eingaben, Startwerte und den aktuellen Schritt lokal. Auch nach dem Neuladen kannst du jeden Rechenschritt zurücknehmen.
 - Begriffshilfe über „Hilfe“ im Kopfbereich.
 - Iterationen einzeln ausführen:
   1. Punkte dem nächstgelegenen Mittelpunkt zuordnen,
@@ -45,6 +45,7 @@ npm run preview
 ## Fachliche Hinweise
 
 - Zugeordnet wird über den quadrierten euklidischen Abstand. Bei Gleichstand gewinnt der kleinere Clusterindex.
+- Die App rechnet mit ungerundeten Werten. „≈“ kennzeichnet gerundete Rechnungen.
 - Ein leerer Cluster behält seinen bisherigen Mittelpunkt.
 - Der Lauf endet, sobald sich die Mittelpunkte nicht mehr ändern, spätestens nach 100 Iterationen.
 - Alle Berechnungen und Daten bleiben lokal im Browser.
@@ -57,6 +58,6 @@ Svelte 5 mit TypeScript und Vite, Node.js 24. Formeln werden mit KaTeX als LaTeX
 
 Die App ist unter [maximilianhertenstein.github.io/k_means_app](https://maximilianhertenstein.github.io/k_means_app/) veröffentlicht.
 
-Der Produktionsbuild verwendet relative Asset-Pfade (`./assets/...`) und funktioniert damit sowohl unter dem Repository-Unterpfad als auch unter einer eigenen Domain. Der Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) prüft bei jedem Push auf `main` die Typen, baut die App und veröffentlicht `dist` über GitHub Pages. Er kann auch manuell über **Actions → Deploy to GitHub Pages → Run workflow** gestartet werden.
+Der Produktionsbuild verwendet relative Asset-Pfade (`./assets/...`). Der [Pages-Workflow](.github/workflows/deploy.yml) führt bei jedem Push auf `main` die Typprüfung (`npm run check`) und die Rechentests (`npm test`) aus, baut die App und veröffentlicht `dist` über GitHub Pages. Er lässt sich auch über **Actions → Deploy to GitHub Pages → Run workflow** starten.
 
 Für eine eigene Domain kann unter **Settings → Pages → Custom domain** eine Domain hinterlegt werden. Das leere `public/.nojekyll` verhindert eine unnötige Jekyll-Verarbeitung durch GitHub Pages.

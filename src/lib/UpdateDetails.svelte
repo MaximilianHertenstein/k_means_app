@@ -34,7 +34,7 @@
         <p class="members">
           <span class="members-label">Zugeordnet:</span>
           {#each calculation.memberIndices as pointIndex, index}
-            <span class="member">P{pointIndex + 1} <span class="mono">{formatCoord(points[pointIndex])}</span></span>{#if index < calculation.memberIndices.length - 1}<span class="comma">,</span>{' '}{/if}
+            P{pointIndex + 1}&#160;<span class="mono">{formatCoord(points[pointIndex])}</span>{#if index < calculation.memberIndices.length - 1}<span class="comma">,</span>{' '}{/if}
           {/each}
         </p>
 
@@ -142,10 +142,6 @@
   .members-label {
     color: var(--color-muted);
     margin-right: var(--space-2xs);
-  }
-
-  .member {
-    white-space: nowrap;
   }
 
   .comma {

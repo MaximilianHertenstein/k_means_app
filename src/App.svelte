@@ -10,6 +10,7 @@
     countChangedAssignments,
     formatCoord,
     formatInputNumber,
+    isCoordinate,
     parseNumber,
     randomCentersBetween,
     sameCenters,
@@ -25,17 +26,6 @@
 
   type Stage = 'setup' | 'init' | 'run' | 'done';
 
-  interface RunSnapshot {
-    centers: Point[];
-    pending: AssignmentResult | null;
-    assignments: number[] | null;
-    history: IterationRecord[];
-    iteration: number;
-    stage: Stage;
-    converged: boolean;
-    limitReached: boolean;
-  }
-
   interface SetupUndo {
     dimension: number;
     pointsDraft: string[][];
@@ -44,23 +34,16 @@
   }
 
   interface PersistedState {
-    version: 1;
+    version: 2;
     dimension: number;
     pointsDraft: string[][];
     kDraft: string;
     stage: Stage;
-    points: Point[];
-    k: number;
-    centers: Point[];
     startCenters: Point[];
-    initMethod: 'first' | 'random' | 'between' | 'manual';
+    centerDraft?: string[][];
+    initMethod: InitInfo['method'];
     initIndices: number[] | null;
-    iteration: number;
-    pending: AssignmentResult | null;
-    assignments: number[] | null;
-    history: IterationRecord[];
-    converged: boolean;
-    limitReached: boolean;
+    steps: number;
     showRegions: boolean;
   }
 
@@ -137,28 +120,28 @@
   let setupUndoTimer: ReturnType<typeof setTimeout> | undefined;
   let pasteText = $state('');
 
-  let points = $state<Point[]>([]);
-  let k = $state(3);
+  const k = $derived(parseNumber(kDraft) ?? NaN);
+  const validK = $derived(Number.isInteger(k) && k >= 1 && k <= pointsDraft.length);
   let centers = $state<Point[]>([]);
   let startCenters = $state<Point[]>([]);
-  let initMethod = $state<'first' | 'random' | 'between' | 'manual'>('first');
+  let centerDraft = $state<string[][]>([]);
+  let initMethod = $state<InitInfo['method']>('first');
   let initIndices = $state<number[] | null>(null);
-  let centerError = $state('');
   let centerErrorIndex = $state<number | null>(null);
+  const centerError = $derived(centerErrorIndex === null ? '' : `C${centerErrorIndex + 1}: Bitte eine gültige Zahl eintragen.`);
 
-  let iteration = $state(1);
-  let pending = $state<AssignmentResult | null>(null);
-  let assignments = $state<number[] | null>(null);
-  let history = $state<IterationRecord[]>([]);
-  let converged = $state(false);
-  let limitReached = $state(false);
-  let runUndoStack = $state<RunSnapshot[]>([]);
+  let pending = $state.raw<AssignmentResult | null>(null);
+  let history = $state.raw<IterationRecord[]>([]);
 
   let showRegions = $state(true);
   let hydrated = $state(false);
   let helpDialog = $state<HTMLDialogElement | null>(null);
 
   const latest = $derived(history.length > 0 ? history[history.length - 1] : null);
+  const iteration = $derived(history.length + 1);
+  const assignments = $derived(pending?.assignments ?? latest?.assignment.assignments ?? null);
+  const converged = $derived(latest?.update.converged ?? false);
+  const limitReached = $derived(!converged && history.length >= MAX_ITERATIONS);
   const currentStep = $derived(stage === 'setup' ? 1 : stage === 'init' ? 2 : stage === 'run' ? 3 : 4);
   const initInfo = $derived<InitInfo | null>(
     stage === 'setup'
@@ -169,7 +152,6 @@
           centers: stage === 'init' ? centers : startCenters,
         },
   );
-  const protocolCenters = $derived(stage === 'init' ? centers : startCenters);
   const ghostCenters = $derived.by(() => {
     if (stage === 'run' && pending === null && latest && !latest.update.converged) {
       return latest.update.centersBefore;
@@ -184,19 +166,16 @@
     (stage === 'run' || stage === 'done') && pending === null && latest !== null && !latest.update.converged,
   );
   const regionCenters = $derived(staleAssignments && latest ? latest.update.centersBefore : null);
-  const previewPoints = $derived.by(() => {
+  const points = $derived.by(() => {
     const preview: Point[] = [];
     for (const row of pointsDraft) {
       const parsed = row.map(parseNumber);
-      if (parsed.every((value) => value !== null)) preview.push(parsed as number[]);
+      if (!parsed.every((value) => value !== null)) return [];
+      preview.push(parsed);
     }
     return preview;
   });
-  const draftHasInvalid = $derived(
-    pointsDraft.some((row) => row.some((value) => parseNumber(value) === null)),
-  );
-  const plotPoints = $derived(stage === 'setup' ? (draftHasInvalid ? [] : previewPoints) : points);
-  const protocolPoints = $derived(stage === 'setup' ? previewPoints : points);
+  const draftHasInvalid = $derived(points.length !== pointsDraft.length);
   const plotCenters = $derived(stage === 'setup' ? [] : centers);
   const plotAssignments = $derived(stage === 'run' || stage === 'done' ? assignments : null);
   const plotEditable = $derived(stage === 'init');
@@ -212,7 +191,7 @@
     if (stage === 'done') return 'Neue Startwerte';
     return pending ? 'Mittelpunkte berechnen' : 'Punkte zuordnen';
   });
-  const canGoBack = $derived(stage === 'init' || runUndoStack.length > 0);
+  const canGoBack = $derived(stage === 'init' || pending !== null || latest !== null);
   const backLabel = $derived(stage === 'init' ? 'Zurück zu den Daten' : 'Schritt zurück');
   const dockAlert = $derived(
     stage === 'setup' ? setupError : stage === 'init' ? centerError : '',
@@ -222,14 +201,6 @@
     if (value === 1) return '1D · Zahlenstrahl';
     if (value === 2) return '2D · Ebene';
     return `${value}D · nur Rechnung`;
-  }
-
-  function centerBounds(dimensionIndex: number): [number, number] {
-    const values = points.map((point) => point[dimensionIndex]);
-    const minimum = Math.min(...values);
-    const maximum = Math.max(...values);
-    const span = Math.max(maximum - minimum, Math.abs(maximum), 1);
-    return [minimum - span * 0.25, maximum + span * 0.25];
   }
 
   function focusElement(id: string, block: ScrollLogicalPosition = 'center') {
@@ -269,52 +240,24 @@
     kDraft = setupUndo.kDraft;
     setupUndo = null;
     if (setupUndoTimer) clearTimeout(setupUndoTimer);
-    setupError = '';
+    clearSetupError();
     setupAttempted = false;
   }
 
-  function pushRunUndo() {
-    runUndoStack = [
-      ...runUndoStack.slice(-19),
-      {
-        centers: cloneCenters(centers),
-        pending,
-        assignments: assignments ? [...assignments] : null,
-        history: [...history],
-        iteration,
-        stage,
-        converged,
-        limitReached,
-      },
-    ];
-  }
-
   function undoRunStep() {
-    const snapshot = runUndoStack.at(-1);
-    if (!snapshot) return;
-    centers = cloneCenters(snapshot.centers);
-    pending = snapshot.pending;
-    assignments = snapshot.assignments ? [...snapshot.assignments] : null;
-    history = [...snapshot.history];
-    iteration = snapshot.iteration;
-    stage = snapshot.stage;
-    converged = snapshot.converged;
-    limitReached = snapshot.limitReached;
-    runUndoStack = runUndoStack.slice(0, -1);
+    if (pending) {
+      pending = null;
+    } else if (latest) {
+      centers = latest.centersBefore;
+      pending = latest.assignment;
+      history = history.slice(0, -1);
+      stage = 'run';
+    }
   }
 
   function requestRestartInitialization() {
-    if (
-      stage === 'run' ||
-      stage === 'done' ||
-      initMethod !== 'first' ||
-      (points.length > 0 && !sameCenters(centers, points.slice(0, k)))
-    ) {
-      const proceed = window.confirm(
-        'Startwerte neu wählen? Der aktuelle Lauf wird verworfen. Die Datenpunkte bleiben erhalten.',
-      );
-      if (!proceed) return;
-    }
+    if (stage === 'done' && !window.confirm('Lauf verwerfen und neue Startwerte wählen? Die Datenpunkte bleiben erhalten.')) return;
+    if (stage === 'init' && initMethod !== 'first' && !window.confirm('Startwerte auf die ersten k Punkte zurücksetzen?')) return;
     restartInitialization();
   }
 
@@ -362,7 +305,7 @@
   }
 
   function handleShortcut(event: KeyboardEvent) {
-    if (helpDialog?.open || !event.altKey || event.key !== 'Enter') return;
+    if (helpDialog?.open || event.repeat || !event.altKey || event.key !== 'Enter') return;
     const target = event.target as HTMLElement | null;
     if (
       target instanceof HTMLInputElement ||
@@ -376,34 +319,59 @@
     primaryAction();
   }
 
+  function isDraft(rows: unknown, size: number): rows is string[][] {
+    return Array.isArray(rows) && rows.every((row) =>
+      Array.isArray(row) && row.length === size && row.every((cell) => typeof cell === 'string'));
+  }
+
   function restorePersistedState(raw: string) {
-    try {
-      const data = JSON.parse(raw) as Partial<PersistedState>;
-      if (data.version !== 1 || !Array.isArray(data.pointsDraft)) return;
-      if (!['setup', 'init', 'run', 'done'].includes(data.stage ?? '')) return;
-      if (!Array.isArray(data.points) || !Array.isArray(data.centers) || !Array.isArray(data.history)) return;
-      dimension = Math.min(5, Math.max(1, Number(data.dimension) || 1));
-      pointsDraft = data.pointsDraft.map((row) => (Array.isArray(row) ? row.map((value) => String(value)) : []));
-      kDraft = String(data.kDraft ?? '3');
-      stage = data.stage as Stage;
-      points = data.points.map((point) => [...point]);
-      k = Number(data.k) || 1;
-      centers = data.centers.map((center) => [...center]);
-      startCenters = Array.isArray(data.startCenters) ? data.startCenters.map((center) => [...center]) : [];
-      initMethod =
-        data.initMethod === 'random' || data.initMethod === 'between' || data.initMethod === 'manual'
-          ? data.initMethod
-          : 'first';
-      initIndices = Array.isArray(data.initIndices) ? data.initIndices : null;
-      iteration = Number(data.iteration) || 1;
-      pending = data.pending ?? null;
-      assignments = Array.isArray(data.assignments) ? data.assignments : null;
-      history = Array.isArray(data.history) ? data.history : [];
-      converged = Boolean(data.converged);
-      limitReached = Boolean(data.limitReached);
-      showRegions = data.showRegions !== false;
-    } catch {
-      // Ignore malformed local state and start with the default example.
+    const data = JSON.parse(raw);
+    if (data?.version !== 1 && data?.version !== 2) return;
+    if (!DIMENSIONS.includes(data.dimension) || !isDraft(data.pointsDraft, data.dimension)) return;
+    if (typeof data.kDraft !== 'string') return;
+    dimension = data.dimension;
+    pointsDraft = data.pointsDraft;
+    kDraft = data.kDraft;
+    showRegions = data.showRegions !== false;
+    if (!['init', 'run', 'done'].includes(data.stage) || draftHasInvalid || !validK) return;
+
+    // Rebuild calculations from the original centers, including older v1 saves.
+    const initial = data.version === 1 && data.stage === 'init' ? data.centers : data.startCenters;
+    if (!Array.isArray(initial) || initial.length !== k || !initial.every((row) =>
+      Array.isArray(row) && row.length === dimension &&
+      row.every(isCoordinate))) return;
+    const steps = data.version === 1
+      ? 2 * (Array.isArray(data.history) ? data.history.length : 0) + Number(Boolean(data.pending))
+      : data.steps;
+    if (!Number.isInteger(steps) || steps < 0 || steps > 2 * MAX_ITERATIONS) return;
+
+    centers = initial;
+    initMethod = data.initMethod === 'between' ? 'between' : 'manual';
+    const indices = data.initIndices;
+    if ((data.initMethod === 'first' || data.initMethod === 'random') &&
+        Array.isArray(indices) && indices.length === k && new Set(indices).size === k &&
+        indices.every((index, i) => Number.isInteger(index) && points[index] &&
+          (data.initMethod !== 'first' || index === i)) &&
+        sameCenters(centers, indices.map((index) => points[index]))) {
+      initIndices = indices;
+      initMethod = data.initMethod;
+    }
+    if (data.stage === 'init') {
+      stage = 'init';
+      centerDraft = centers.map((row) => row.map(formatInputNumber));
+      if (initMethod === 'manual' && isDraft(data.centerDraft, dimension) && data.centerDraft.length === k) {
+        centerDraft = data.centerDraft;
+        centerDraft.forEach((row, i) => row.forEach((value, j) => {
+          centers[i][j] = parseNumber(value) ?? centers[i][j];
+        }));
+      }
+      return;
+    }
+    startCenters = cloneCenters(centers);
+    stage = 'run';
+    for (let i = 0; i < steps && stage === 'run'; i++) {
+      if (pending) doUpdate();
+      else doAssign();
     }
   }
 
@@ -423,23 +391,16 @@
   $effect(() => {
     if (!hydrated) return;
     const state: PersistedState = {
-      version: 1,
+      version: 2,
       dimension,
       pointsDraft,
       kDraft,
       stage,
-      points,
-      k,
-      centers,
-      startCenters,
+      startCenters: stage === 'init' ? centers : startCenters,
+      centerDraft: stage === 'init' ? centerDraft : undefined,
       initMethod,
       initIndices,
-      iteration,
-      pending,
-      assignments,
-      history,
-      converged,
-      limitReached,
+      steps: history.length * 2 + Number(pending !== null),
       showRegions,
     };
     try {
@@ -450,22 +411,16 @@
   });
 
   function resetRunState() {
-    iteration = 1;
     pending = null;
-    assignments = null;
     history = [];
-    converged = false;
-    limitReached = false;
-    centerError = '';
     centerErrorIndex = null;
-    runUndoStack = [];
   }
 
   function changeDimension(next: number, select: HTMLSelectElement) {
     if (stage !== 'setup' || next === dimension) return;
     if (next < dimension && pointsDraft.some((row) => row.slice(next).some((value) => value.trim() !== ''))) {
       const proceed = window.confirm(
-        `Die ${dimension - next} zusätzliche${dimension - next === 1 ? '' : 'n'} Koordinate${dimension - next === 1 ? '' : 'n'} werden verworfen. Dimension trotzdem reduzieren?`,
+        `Auf ${next}D wechseln? Die zusätzlichen Koordinaten gehen verloren.`,
       );
       if (!proceed) {
         select.value = String(dimension);
@@ -492,6 +447,7 @@
 
   async function addPoint() {
     const nextIndex = pointsDraft.length;
+    rememberSetupUndo(`P${nextIndex + 1} hinzugefügt`);
     pointsDraft = [...pointsDraft, Array.from({ length: dimension }, () => '')];
     clearSetupError();
     await tick();
@@ -507,8 +463,7 @@
   function applyPaste() {
     const lines = pasteText
       .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+      .filter((line) => line.trim());
     setupErrorTarget = 'points';
     setupErrorField = null;
     if (lines.length === 0) {
@@ -518,14 +473,14 @@
 
     const rows: string[][] = [];
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-      const cells = lines[lineIndex].split(/[;\t ]+/).filter(Boolean);
+      const cells = lines[lineIndex].split(/[;\t]/).flatMap((cell) => cell.trim().split(/ +/));
       if (cells.length !== dimension) {
         setupError = `Zeile ${lineIndex + 1}: ${dimension} ${dimension === 1 ? 'Wert' : 'Werte'} erwartet, ${cells.length} gefunden.`;
         return;
       }
       const invalid = cells.findIndex((cell) => parseNumber(cell) === null);
       if (invalid >= 0) {
-        setupError = `Zeile ${lineIndex + 1}: „${cells[invalid]}“ ist keine Zahl.`;
+        setupError = `Zeile ${lineIndex + 1}, Spalte ${invalid + 1}: ungültige Zahl.`;
         return;
       }
       rows.push(cells);
@@ -540,48 +495,32 @@
 
   async function startInitialization() {
     setupAttempted = true;
-    setupError = '';
-    setupErrorField = null;
-    setupErrorTarget = null;
+    clearSetupError();
 
-    if (pointsDraft.length < 2) {
+    if (pointsDraft.length === 0) {
       setupErrorTarget = 'points';
-      setupError = 'Für K-Means brauchst du mindestens zwei Datenpunkte.';
+      setupError = 'Füge mindestens einen Datenpunkt hinzu.';
       return;
     }
 
-    const parsedRows: number[][] = [];
-    for (let rowIndex = 0; rowIndex < pointsDraft.length; rowIndex += 1) {
-      const values = pointsDraft[rowIndex].map(parseNumber);
-      const invalidDimension = values.findIndex((value) => value === null);
-      if (invalidDimension >= 0) {
-        setupErrorTarget = 'points';
-        setupErrorField = { row: rowIndex, dimensionIndex: invalidDimension };
-        setupError = `P${rowIndex + 1}: Bitte in jeder Koordinate eine Zahl eintragen (${dimension} ${dimension === 1 ? 'Wert' : 'Werte'}).`;
-        await focusInvalidSetupField(rowIndex, invalidDimension);
-        return;
-      }
-      parsedRows.push(values as number[]);
-    }
-
-    const kValue = parseNumber(kDraft);
-    if (kValue === null || !Number.isInteger(kValue)) {
-      setupErrorTarget = 'k';
-      setupError = 'k muss eine ganze Zahl sein.';
-      await tick();
-      focusElement('k-value');
+    if (draftHasInvalid) {
+      const row = pointsDraft.findIndex((values) => values.some((value) => parseNumber(value) === null));
+      const dimensionIndex = pointsDraft[row].findIndex((value) => parseNumber(value) === null);
+      setupErrorTarget = 'points';
+      setupErrorField = { row, dimensionIndex };
+      setupError = `P${row + 1}: Bitte eine gültige Zahl eintragen.`;
+      await focusInvalidSetupField(row, dimensionIndex);
       return;
     }
-    if (kValue < 1 || kValue > parsedRows.length) {
+
+    if (!validK) {
       setupErrorTarget = 'k';
-      setupError = `k muss zwischen 1 und ${parsedRows.length} liegen, also höchstens so groß wie die Anzahl der Datenpunkte.`;
+      setupError = points.length === 1 ? 'Bei einem Punkt muss k = 1 sein.' : `k muss eine ganze Zahl von 1 bis ${points.length} sein.`;
       await tick();
       focusElement('k-value');
       return;
     }
 
-    points = parsedRows;
-    k = kValue;
     resetRunState();
     stage = 'init';
     setupUndo = null;
@@ -590,7 +529,7 @@
     focusElement('start-iterations', 'nearest');
   }
 
-  function applyInit(method: 'first' | 'random' | 'between' | 'manual') {
+  function applyInit(method: InitInfo['method']) {
     if (method === 'first') {
       initIndices = Array.from({ length: k }, (_, index) => index);
       centers = points.slice(0, k).map((point) => [...point]);
@@ -600,110 +539,75 @@
     } else if (method === 'between') {
       initIndices = null;
       centers = randomCentersBetween(points, k);
+    } else {
+      initIndices = null;
     }
+    centerDraft = centers.map((row) => row.map(formatInputNumber));
     initMethod = method;
-    centerError = '';
     centerErrorIndex = null;
   }
 
-  function updateCenter(index: number, dimensionIndex: number, raw: string, input: HTMLInputElement) {
+  function updateCenter(index: number, dimensionIndex: number, raw: string) {
+    centerDraft[index][dimensionIndex] = raw;
     const parsed = parseNumber(raw);
-    if (parsed === null) {
-      centerError = `C${index + 1}: „${raw || 'leer'}“ ist keine Zahl. Der bisherige Wert ${formatInputNumber(centers[index][dimensionIndex])} bleibt erhalten.`;
-      centerErrorIndex = index;
-      input.value = formatInputNumber(centers[index][dimensionIndex]);
-      input.setAttribute('aria-invalid', 'true');
-      return;
-    }
-
-    const [lower, upper] = centerBounds(dimensionIndex);
-    const clamped = Math.min(Math.max(parsed, lower), upper);
-    if (clamped !== parsed) {
-      centerError = `C${index + 1}: Der Wert wurde auf den sichtbaren Bereich ${formatInputNumber(lower)} bis ${formatInputNumber(upper)} begrenzt.`;
-      centerErrorIndex = index;
-    } else {
-      centerError = '';
-      centerErrorIndex = null;
-    }
-
-    centers = centers.map((center, centerIndex) =>
-      centerIndex === index ? center.map((value, d) => (d === dimensionIndex ? clamped : value)) : center,
-    );
+    if (parsed !== null) centers[index][dimensionIndex] = parsed;
     initMethod = 'manual';
     initIndices = null;
-    input.removeAttribute('aria-invalid');
-    input.value = formatInputNumber(clamped);
+    centerErrorIndex = null;
   }
 
   function moveCenter(index: number, point: Point) {
     if (stage !== 'init') return;
-    centers = centers.map((center, centerIndex) => (centerIndex === index ? [...point] : center));
+    if (!point.every(isCoordinate)) return;
+    centers[index] = point;
+    centerDraft[index] = point.map(formatInputNumber);
     initMethod = 'manual';
     initIndices = null;
-    centerError = '';
     centerErrorIndex = null;
   }
 
   function startIterations() {
     if (stage !== 'init') return;
 
-    if (centers.length !== k) {
-      centerError = `Es müssen genau ${k} Mittelpunkte gesetzt sein.`;
-      centerErrorIndex = null;
-      return;
-    }
-    if (centers.some((center) => center.length !== dimension || center.some((value) => !Number.isFinite(value)))) {
-      centerError = 'Bitte alle Mittelpunkte mit gültigen Zahlen belegen.';
-      centerErrorIndex = null;
-      return;
+    for (const [index, row] of centerDraft.entries()) {
+      const invalid = row.findIndex((value) => parseNumber(value) === null);
+      if (invalid >= 0) {
+        centerErrorIndex = index;
+        void tick().then(() => focusElement(`center-${index}-${invalid}`));
+        return;
+      }
     }
 
     startCenters = cloneCenters(centers);
     resetRunState();
     stage = 'run';
-    iteration = 1;
-    centerError = '';
-    centerErrorIndex = null;
     void tick().then(() => focusElement('primary-action', 'nearest'));
   }
 
   function doAssign() {
     if (stage !== 'run' || pending) return;
-    pushRunUndo();
     pending = assignPoints(points, centers, iteration);
-    assignments = pending.assignments;
   }
 
   function doUpdate() {
     if (!pending) return;
 
-    pushRunUndo();
     const current = pending;
     const update = computeUpdate(points, centers, current.assignments);
-    const previousAssignments = history.length > 0 ? history[history.length - 1].assignment.assignments : null;
-    const movedCount = countChangedAssignments(previousAssignments, current.assignments);
+    const movedCount = countChangedAssignments(latest?.assignment.assignments ?? null, current.assignments);
     const record: IterationRecord = {
       number: current.iteration,
-      centersBefore: cloneCenters(centers),
+      centersBefore: current.centers,
       assignment: current,
       update,
       movedCount,
     };
 
     history = [...history, record];
-    centers = update.newCenters.map((point) => [...point]);
-    assignments = current.assignments;
+    centers = update.newCenters;
     pending = null;
 
-    if (update.converged) {
-      stage = 'done';
-      converged = true;
-    } else if (current.iteration >= MAX_ITERATIONS) {
-      stage = 'done';
-      limitReached = true;
-    } else {
-      iteration = current.iteration + 1;
-    }
+    if (converged || limitReached) stage = 'done';
   }
 
   function restartInitialization() {
@@ -714,23 +618,15 @@
   }
 
   function resetToSetup() {
-    if (points.length > 0) {
-      pointsDraft = points.map((point) => point.map(formatInputNumber));
-      kDraft = String(k);
-    }
     resetRunState();
-    points = [];
+    centerDraft = [];
     centers = [];
     startCenters = [];
     initMethod = 'first';
     initIndices = null;
     stage = 'setup';
     setupAttempted = false;
-    setupError = '';
-    setupErrorField = null;
-    setupErrorTarget = null;
-    centerError = '';
-    centerErrorIndex = null;
+    clearSetupError();
     setupUndo = null;
   }
 
@@ -814,13 +710,14 @@
             {/each}
           </select>
 
-          <div class="points-head" style={`--dims: ${dimension}`}>
-            <span>Punkt</span>
-            {#each Array.from({ length: dimension }, (_, index) => index) as dimensionIndex}
-              <span class="coord-head">{dimension === 1 ? 'x' : axisLabel(dimensionIndex)}</span>
-            {/each}
-            <span></span>
-          </div>
+          {#if dimension > 1}
+            <div class="points-head" style={`--dims: ${dimension}`}>
+              <span>Punkt</span>
+              {#each Array.from({ length: dimension }, (_, index) => index) as dimensionIndex}
+                <span class="coord-head">{axisLabel(dimensionIndex)}</span>
+              {/each}
+            </div>
+          {/if}
 
           <div class="points-list" class:points-list--1d={dimension === 1}>
             {#each pointsDraft as row, rowIndex (rowIndex)}
@@ -838,7 +735,7 @@
                     oninput={clearSetupError}
                     aria-label={`P${rowIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
                     aria-invalid={setupAttempted && parseNumber(value) === null}
-                    aria-describedby={setupErrorField?.row === rowIndex ? 'setup-error' : undefined}
+                    aria-describedby={setupErrorField?.row === rowIndex && setupErrorField.dimensionIndex === dimensionIndex ? 'setup-error' : undefined}
                   />
                 {/each}
                 <button
@@ -858,9 +755,7 @@
           </div>
 
           {#if pointsDraft.length === 0}
-            <p class="empty-note">Noch keine Punkte. Füge mindestens zwei hinzu.</p>
-          {:else if dimension > 1 && pointsDraft.length > 6}
-            <p class="list-hint">Die Liste ist scrollbar; alle {pointsDraft.length} Punkte sind vorhanden.</p>
+            <p class="empty-note">Noch keine Punkte.</p>
           {/if}
 
           {#if setupErrorTarget === 'points' && !setupErrorField}
@@ -892,27 +787,29 @@
               autocomplete="off"
               bind:value={kDraft}
               oninput={clearSetupError}
-              aria-invalid={setupAttempted && (parseNumber(kDraft) === null || !Number.isInteger(parseNumber(kDraft)))}
-              aria-describedby={setupError ? 'setup-error' : undefined}
+              aria-invalid={setupAttempted && !validK}
+              aria-describedby={setupErrorTarget === 'k' ? 'setup-error' : undefined}
             />
-            <span class="k-range">1 bis {Math.max(1, pointsDraft.length)}</span>
+            {#if pointsDraft.length > 0}
+              <span class="k-range">{pointsDraft.length === 1 ? 'nur 1' : `1 bis ${pointsDraft.length}`}</span>
+            {/if}
           </div>
           {#if setupErrorTarget === 'k'}
             <p class="field-error" id="setup-error" role="alert">{setupError}</p>
           {/if}
-          <p class="help">k kann höchstens so groß wie die Anzahl der Punkte sein.</p>
-
           <details class="paste-panel">
             <summary>Punkte aus Text einfügen</summary>
-            <label class="field-label" for="paste-points">Ein Punkt pro Zeile, Koordinaten durch Semikolon oder Leerzeichen getrennt</label>
+            <label class="field-label" for="paste-points">
+              Ein Punkt pro Zeile.{#if dimension > 1} Trenne die Koordinaten mit Semikolon, Tab oder Leerzeichen.{/if}
+            </label>
             <textarea
               id="paste-points"
               class="paste-area"
               bind:value={pasteText}
               rows="3"
-              placeholder={dimension === 1 ? '1\n2,4\n7' : '1,5; 2,4\n6,2; 2,1'}
+              placeholder={exampleDrafts(dimension).slice(0, 3).map((row) => row.join('; ')).join('\n')}
             ></textarea>
-            <button class="btn btn--quiet" type="button" onclick={applyPaste}>Text übernehmen</button>
+            <button class="btn btn--quiet" type="button" onclick={applyPaste}>Punkte ersetzen</button>
           </details>
         </section>
       {:else}
@@ -939,7 +836,7 @@
                 checked={initMethod === 'random'}
                 onchange={() => applyInit('random')}
               />
-              <label for="init-random">Zufällig</label>
+              <label for="init-random">Zufällige Punkte</label>
               <input
                 type="radio"
                 name="init-method"
@@ -965,22 +862,24 @@
             {/if}
 
             <div class="center-list">
-              {#each centers as center, centerIndex (centerIndex)}
+              {#each centerDraft as center, centerIndex (centerIndex)}
                 <div class="center-row" style={`--cluster: ${clusterColor(centerIndex)}`}>
                   <span class="cluster-swatch" aria-hidden="true"></span>
                   <span class="center-id">C{centerIndex + 1}</span>
                   <div class="center-inputs">
                     {#each center as value, dimensionIndex}
                       <input
+                        id={`center-${centerIndex}-${dimensionIndex}`}
                         class="coord-input center-input"
                         type="text"
                         inputmode="decimal"
                         autocomplete="off"
                         spellcheck="false"
-                        value={formatInputNumber(value)}
+                        value={value}
+                        aria-invalid={parseNumber(value) === null}
                         aria-label={`C${centerIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
                         aria-describedby={centerErrorIndex === centerIndex ? `center-error-${centerIndex}` : undefined}
-                        onchange={(event) => updateCenter(centerIndex, dimensionIndex, event.currentTarget.value, event.currentTarget)}
+                        oninput={(event) => updateCenter(centerIndex, dimensionIndex, event.currentTarget.value)}
                       />
                     {/each}
                   </div>
@@ -993,10 +892,6 @@
                 {/if}
               {/each}
             </div>
-
-            {#if centerError && centerErrorIndex === null}
-              <p class="field-error" role="alert">{centerError}</p>
-            {/if}
           </section>
 
           <div class="rail-actions">
@@ -1018,7 +913,6 @@
               {:else}
                 <span class="status-label">Aktuelle Iteration:</span>
                 <strong class="status-number">{iteration}</strong>
-                <span class="status-of">Punkte zuordnen</span>
               {/if}
             </div>
 
@@ -1027,7 +921,7 @@
                 <li class:done={pending !== null} class:active={pending === null}>
                   <span class="step-marker">1</span> Punkte zuordnen
                 </li>
-                <li class:done={false} class:active={pending !== null}>
+                <li class:active={pending !== null}>
                   <span class="step-marker">2</span> Mittelpunkte berechnen
                 </li>
               </ol>
@@ -1070,8 +964,8 @@
         <header class="panel-head">
           <div>
             <h2 id="plot-title">{chartTitle}</h2>
-            {#if stage === 'init'}
-              <p class="panel-sub">Mittelpunkte im Diagramm ziehen oder im Eingabebereich eintragen.</p>
+            {#if stage === 'init' && dimension <= 2}
+              <p class="panel-sub">Ziehe die Rauten oder gib die Koordinaten ein.</p>
             {/if}
           </div>
           {#if dimension <= 2 && plotCenters.length > 0}
@@ -1085,25 +979,19 @@
         {#if staleAssignments && latest}
           <div class="plot-state" role="status">
             <strong>Zuordnung aus Iteration {latest.number}.</strong>
-            <span>
-              Regionen und Punktlisten zeigen die alte Zuordnung. Die Rauten stehen bereits an den neuen
-              Mittelpunkten; im nächsten Schritt wird neu zugeordnet.
-            </span>
+            <span>{limitReached ? 'Die Mittelpunkte haben sich zuletzt noch verschoben.' : 'Die neuen Mittelpunkte gelten für die nächste Zuordnung.'}</span>
           </div>
         {/if}
 
-        {#if dimension <= 2}
+        {#if stage === 'setup' && points.length === 0}
+          <p class="plot-empty">
+            {draftHasInvalid ? 'Für die Vorschau fehlen gültige Koordinaten.' : 'Füge einen Datenpunkt hinzu.'}
+          </p>
+        {:else if dimension <= 2}
           <div class="plot-body">
-            {#if stage === 'setup' && plotPoints.length === 0}
-              <p class="plot-empty">
-                {draftHasInvalid
-                  ? 'Die Vorschau pausiert, bis alle Koordinaten gültige Zahlen sind.'
-                  : 'Noch keine Punkte. Füge mindestens zwei Datenpunkte hinzu.'}
-              </p>
-            {/if}
             <Plot
               dimension={dimension}
-              points={plotPoints}
+              {points}
               centers={plotCenters}
               regionCenters={regionCenters}
               assignments={plotAssignments}
@@ -1150,7 +1038,7 @@
               <section>
                 <h3>Datenpunkte</h3>
                 <ol class="vector-list">
-                  {#each plotPoints as point, pointIndex}
+                  {#each points as point, pointIndex}
                     <li><span class="vector-name">P{pointIndex + 1}</span> <span class="mono">{formatCoord(point)}</span></li>
                   {/each}
                 </ol>
@@ -1176,8 +1064,7 @@
       {#if stage !== 'setup'}
         <Protocol
           {stage}
-          points={protocolPoints}
-          centers={protocolCenters}
+          {points}
           init={initInfo}
           {pending}
           {history}
@@ -1462,13 +1349,6 @@
   .text-input[aria-invalid="true"],
   .coord-input[aria-invalid="true"] {
     border-color: var(--color-error);
-  }
-
-  .help {
-    margin-top: var(--space-2xs);
-    font-size: var(--text-xs);
-    line-height: 1.45;
-    color: var(--color-muted);
   }
 
   .points-head,
@@ -1967,7 +1847,7 @@
   }
 
   .plot-empty {
-    margin-bottom: var(--space-xs);
+    margin-top: var(--space-sm);
     font-size: var(--text-xs);
     color: var(--color-muted);
   }
@@ -2016,9 +1896,7 @@
     font-size: 12px;
     color: var(--color-ink-2);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .legend-count {
@@ -2123,10 +2001,6 @@
     padding: var(--space-sm) 0;
     font-size: var(--text-xs);
     color: var(--color-muted);
-  }
-
-  .list-hint {
-    margin-top: var(--space-2xs);
   }
 
   .manual-badge {
@@ -2390,6 +2264,8 @@
     .action-dock-controls .btn {
       width: auto;
       flex: 1 1 auto;
+      white-space: normal;
+      padding-inline: var(--space-xs);
     }
   }
 

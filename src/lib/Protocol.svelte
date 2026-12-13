@@ -9,7 +9,6 @@
   interface Props {
     stage: 'setup' | 'init' | 'run' | 'done';
     points: Point[];
-    centers: Point[];
     init: InitInfo | null;
     pending: AssignmentResult | null;
     history: IterationRecord[];
@@ -17,7 +16,7 @@
     limitReached: boolean;
   }
 
-  let { stage, points, centers, init, pending, history, converged, limitReached }: Props = $props();
+  let { stage, points, init, pending, history, converged, limitReached }: Props = $props();
 
   const latest = $derived(history.length > 0 ? history[history.length - 1] : null);
   const older = $derived(pending ? history : history.slice(0, -1));
@@ -39,10 +38,6 @@
     return `${record.movedCount} Punkte wechselten`;
   }
 
-  function iterationHeading(record: IterationRecord): string {
-    return `Iteration ${record.number}`;
-  }
-
   function centerSummary(update: UpdateResult): string {
     return update.calculations
       .map(
@@ -52,6 +47,35 @@
       .join(' · ');
   }
 </script>
+
+{#snippet assignment(result: AssignmentResult)}
+  <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
+  <AssignmentTable {result} label={`Abstandstabelle Iteration ${result.iteration}`} />
+  <ClusterMembership {points} centers={result.centers} assignments={result.assignments} />
+{/snippet}
+
+{#snippet iteration(record: IterationRecord, current: boolean)}
+  <details class="iteration" class:iteration--old={!current} open={current}>
+    <summary>
+      <span class="iteration-title">Iteration {record.number}</span>
+      <span class="iteration-meta">
+        <span>{movedText(record)}</span>
+        {#if record.update.converged}<span class="done-tag">konvergiert</span>{/if}
+      </span>
+    </summary>
+    <div class="iteration-body">
+      <div class="step-block">
+        <h3>1. Zuordnung</h3>
+        {@render assignment(record.assignment)}
+      </div>
+      <div class="step-block">
+        <h3>2. Mittelpunkte</h3>
+        <UpdateDetails update={record.update} {points} />
+        <p class="center-summary">{centerSummary(record.update)}</p>
+      </div>
+    </div>
+  </details>
+{/snippet}
 
 <section class="panel protocol" aria-labelledby="protocol-title">
   <h2 class="visually-hidden" id="protocol-title" tabindex="-1">Rechenweg</h2>
@@ -63,7 +87,7 @@
         <span class="method">{methodText(init)}</span>
       </div>
       <div class="init-centers">
-        {#each centers as center, index}
+        {#each init.centers as center, index}
           <span class="init-center" style={`--cluster: ${clusterColor(index)}`}>
             <span class="swatch" aria-hidden="true"></span>
             C{index + 1}
@@ -80,77 +104,17 @@
             <h3>Iteration {pending.iteration}: Zuordnung</h3>
             <span class="step-tag">aktueller Schritt</span>
           </div>
-          <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
-          <AssignmentTable result={pending} label={`Abstandstabelle Iteration ${pending.iteration}`} />
-          <ClusterMembership points={points} centers={pending.centers} assignments={pending.assignments} />
+          {@render assignment(pending)}
         </div>
-      {/if}
-
-      {#if latest && !pending}
-        <details class="iteration" open>
-          <summary>
-            <span class="iteration-title">{iterationHeading(latest)}</span>
-            <span class="iteration-meta">
-              <span>{movedText(latest)}</span>
-              {#if latest.update.converged}<span class="done-tag">konvergiert</span>{/if}
-            </span>
-          </summary>
-          <div class="iteration-body">
-            <div class="step-block">
-              <h3>1. Zuordnung</h3>
-              <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
-              <AssignmentTable
-                result={latest.assignment}
-                label={`Abstandstabelle Iteration ${latest.number}`}
-              />
-              <ClusterMembership
-                points={points}
-                centers={latest.assignment.centers}
-                assignments={latest.assignment.assignments}
-              />
-            </div>
-            <div class="step-block">
-              <h3>2. Mittelpunkte</h3>
-              <UpdateDetails update={latest.update} points={points} />
-              <p class="center-summary">{centerSummary(latest.update)}</p>
-            </div>
-          </div>
-        </details>
+      {:else if latest}
+        {@render iteration(latest, true)}
       {/if}
 
       {#if older.length > 0}
         <div class="history">
           <h3 class="history-title">Frühere Iterationen</h3>
           {#each older as record (record.number)}
-            <details class="iteration iteration--old">
-              <summary>
-                <span class="iteration-title">{iterationHeading(record)}</span>
-                <span class="iteration-meta">
-                  <span>{movedText(record)}</span>
-                  {#if record.update.converged}<span class="done-tag">konvergiert</span>{/if}
-                </span>
-              </summary>
-              <div class="iteration-body">
-                <div class="step-block">
-                  <h3>1. Zuordnung</h3>
-                  <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
-                  <AssignmentTable
-                    result={record.assignment}
-                    label={`Abstandstabelle Iteration ${record.number}`}
-                  />
-                  <ClusterMembership
-                    points={points}
-                    centers={record.assignment.centers}
-                    assignments={record.assignment.assignments}
-                  />
-                </div>
-                <div class="step-block">
-                  <h3>2. Mittelpunkte</h3>
-                  <UpdateDetails update={record.update} points={points} />
-                  <p class="center-summary">{centerSummary(record.update)}</p>
-                </div>
-              </div>
-            </details>
+            {@render iteration(record, false)}
           {/each}
         </div>
       {/if}
@@ -159,12 +123,8 @@
         {#if converged}
           <div class="notice notice--done" role="status">
             <h3>Konvergenz erreicht</h3>
-            <p>
-              Nach {history.length} {history.length === 1 ? 'Iteration' : 'Iterationen'} stimmen die neu
-              berechneten Mittelpunkte mit den vorherigen überein. Damit bleibt auch die Zuordnung stabil, und
-              der Algorithmus stoppt.
-            </p>
-            {#if history.length > 0}
+            <p>Die Mittelpunkte ändern sich nicht mehr. Die Zuordnung bleibt damit gleich.</p>
+            {#if history.length > 1}
               <div class="final-centers">
                 <p class="final-centers-title">Startwerte → Endwerte</p>
                 <ul>
@@ -183,10 +143,7 @@
         {:else if limitReached}
           <div class="notice" role="status">
             <h3>Iterationsgrenze erreicht</h3>
-            <p>
-              Nach {history.length} Iterationen hat sich noch keine vollständige Konvergenz eingestellt. Der
-              Lauf stoppt an der Obergrenze von 100 Iterationen.
-            </p>
+            <p>Nach {history.length} Iterationen ändern sich die Mittelpunkte noch. Der Lauf endet hier.</p>
           </div>
         {/if}
       {/if}

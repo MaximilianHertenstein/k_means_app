@@ -1,7 +1,7 @@
-import { formatNumber } from './kmeans';
+import { formatNumber, isRounded } from './kmeans';
 
 export function texNumber(value: number): string {
-  return formatNumber(value).replace(/,/g, '{,}');
+  return formatNumber(value).replace(',', '{,}').replace(/e\+?(-?\d+)/, '\\cdot 10^{$1}');
 }
 
 export const meanFormulaTex =
@@ -11,15 +11,10 @@ export function distanceFormulaTex(dimension: number): string {
   const size = Math.max(1, dimension);
   if (size === 1) return 'd^2(p,c) = (p - c)^2';
 
-  const visible = Math.min(size, 3);
   const terms = Array.from(
-    { length: visible },
+    { length: size },
     (_, index) => `(p_{${index + 1}} - c_{${index + 1}})^2`,
   );
-
-  if (size > visible) {
-    terms.push(`\\cdots`, `(p_{${size}} - c_{${size}})^2`);
-  }
 
   return `d^2(p,c) = ${terms.join(' + ')}`;
 }
@@ -30,5 +25,7 @@ export function meanEquationTex(
   count: number,
   result: number,
 ): string {
-  return `${label} = \\frac{${values.map(texNumber).join(' + ')}}{${count}} = ${texNumber(result)}`;
+  const sum = values.map((value, i) => i && value < 0 ? `(${texNumber(value)})` : texNumber(value));
+  const rounded = values.some(isRounded);
+  return `${label} ${rounded ? '\\approx' : '='} \\frac{${sum.join(' + ')}}{${count}} ${rounded || isRounded(result) ? '\\approx' : '='} ${texNumber(result)}`;
 }

@@ -24,7 +24,7 @@
     <thead>
       <tr>
         <th scope="col">Cluster</th>
-        <th scope="col">Punkte in diesem Cluster</th>
+          <th scope="col">Punkte</th>
         <th scope="col" class="count-head">Anzahl</th>
       </tr>
     </thead>
@@ -148,7 +148,8 @@
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--color-muted);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    text-align: left;
   }
 
   .member-chips {
@@ -198,7 +199,8 @@
     }
 
     tbody th,
-    tbody td {
+    tbody td,
+    thead th {
       padding-inline: var(--space-2xs);
     }
   }
