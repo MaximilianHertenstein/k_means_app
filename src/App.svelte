@@ -248,7 +248,7 @@
   });
   const dockStatusLabel = $derived(
     stage === 'setup'
-      ? 'Daten und k'
+      ? ''
       : stage === 'init'
         ? 'Startwerte'
         : railResult
@@ -1105,14 +1105,16 @@
 
       <div class="action-dock" role="region" aria-label="Nächster Schritt">
         <div class="action-dock-inner">
-          <div class="action-dock-copy">
-            <span>{dockStatusLabel}</span>
-            {#if dockAlert}
-              <strong class="dock-alert">{dockAlert}</strong>
-            {:else if railResult}
-              <strong>{railResult}</strong>
-            {/if}
-          </div>
+          {#if dockAlert || dockStatusLabel || railResult}
+            <div class="action-dock-copy">
+              {#if dockStatusLabel}<span>{dockStatusLabel}</span>{/if}
+              {#if dockAlert}
+                <strong class="dock-alert">{dockAlert}</strong>
+              {:else if railResult}
+                <strong>{railResult}</strong>
+              {/if}
+            </div>
+          {/if}
           <div class="action-dock-controls">
             {#if canGoBack}
               <button class="btn btn--quiet action-dock-back" type="button" onclick={backAction}>
