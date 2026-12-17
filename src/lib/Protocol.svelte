@@ -7,9 +7,9 @@
   import UpdateDetails from './UpdateDetails.svelte';
 
   interface Props {
-    stage: 'setup' | 'init' | 'run' | 'done';
+    stage: 'run' | 'done';
     points: Point[];
-    init: InitInfo | null;
+    init: InitInfo;
     pending: AssignmentResult | null;
     history: IterationRecord[];
     converged: boolean;
@@ -21,8 +21,7 @@
   const latest = $derived(history.length > 0 ? history[history.length - 1] : null);
   const older = $derived(pending ? history : history.slice(0, -1));
 
-  function methodText(info: InitInfo | null): string {
-    if (!info) return '';
+  function methodText(info: InitInfo): string {
     if (info.method === 'manual') return 'Manuell gesetzt.';
     if (info.method === 'between') return 'Zufällig im Bereich der Datenpunkte.';
     if (info.method === 'random') {
@@ -49,7 +48,6 @@
 </script>
 
 {#snippet assignment(result: AssignmentResult)}
-  <h4 class="calculation-heading">Abstandsrechnung je Punkt</h4>
   <AssignmentTable {result} label={`Abstandstabelle Iteration ${result.iteration}`} />
   <ClusterMembership {points} centers={result.centers} assignments={result.assignments} />
 {/snippet}
@@ -57,22 +55,26 @@
 {#snippet iteration(record: IterationRecord, current: boolean)}
   <details class="iteration" class:iteration--old={!current} open={current}>
     <summary>
-      <span class="iteration-title">Iteration {record.number}</span>
+      <span class="iteration-title">Iteration {record.number}{current ? ': Mittelpunkte' : ''}</span>
       <span class="iteration-meta">
         <span>{movedText(record)}</span>
         {#if record.update.converged}<span class="done-tag">konvergiert</span>{/if}
       </span>
     </summary>
     <div class="iteration-body">
-      <div class="step-block">
+      {#if !current}
         <h3>1. Zuordnung</h3>
         {@render assignment(record.assignment)}
-      </div>
-      <div class="step-block">
         <h3>2. Mittelpunkte</h3>
-        <UpdateDetails update={record.update} {points} />
-        <p class="center-summary">{centerSummary(record.update)}</p>
-      </div>
+      {/if}
+      <UpdateDetails update={record.update} {points} />
+      <p class="center-summary">{centerSummary(record.update)}</p>
+      {#if current}
+        <details class="assignment-record">
+          <summary>Zuordnung aus Iteration {record.number}</summary>
+          {@render assignment(record.assignment)}
+        </details>
+      {/if}
     </div>
   </details>
 {/snippet}
@@ -80,95 +82,89 @@
 <section class="panel protocol" aria-labelledby="protocol-title">
   <h2 class="visually-hidden" id="protocol-title" tabindex="-1">Rechenweg</h2>
 
-  {#if init}
-    <div class="init-record">
-      <div class="init-head">
-        <h3>Startwerte</h3>
-        <span class="method">{methodText(init)}</span>
+  {#if stage === 'done' && latest && converged}
+    <ClusterMembership {points} centers={latest.update.newCenters} assignments={latest.assignment.assignments} />
+  {/if}
+  {#if pending}
+    <div class="step-block current">
+      <div class="step-head">
+        <h3>Iteration {pending.iteration}: Zuordnung</h3>
       </div>
-      <div class="init-centers">
-        {#each init.centers as center, index}
-          <span class="init-center" style={`--cluster: ${clusterColor(index)}`}>
-            <span class="swatch" aria-hidden="true"></span>
-            C{index + 1}
-            <span class="mono">{formatCoord(center)}</span>
-          </span>
-        {/each}
-      </div>
+      {@render assignment(pending)}
     </div>
+  {:else if latest}
+    {@render iteration(latest, true)}
+  {/if}
 
-    {#if stage !== 'init'}
-      {#if pending}
-        <div class="step-block current">
-          <div class="step-head">
-            <h3>Iteration {pending.iteration}: Zuordnung</h3>
-            <span class="step-tag">aktueller Schritt</span>
-          </div>
-          {@render assignment(pending)}
-        </div>
-      {:else if latest}
-        {@render iteration(latest, true)}
-      {/if}
+  {#if older.length > 0}
+    <div class="history">
+      <h3 class="history-title">Frühere Iterationen</h3>
+      {#each older as record (record.number)}
+        {@render iteration(record, false)}
+      {/each}
+    </div>
+  {/if}
 
-      {#if older.length > 0}
-        <div class="history">
-          <h3 class="history-title">Frühere Iterationen</h3>
-          {#each older as record (record.number)}
-            {@render iteration(record, false)}
-          {/each}
-        </div>
-      {/if}
-
-      {#if stage === 'done'}
-        {#if converged}
-          <div class="notice notice--done" role="status">
-            <h3>Konvergenz erreicht</h3>
-            <p>Die Mittelpunkte ändern sich nicht mehr. Die Zuordnung bleibt damit gleich.</p>
-            {#if history.length > 1}
-              <div class="final-centers">
-                <p class="final-centers-title">Startwerte → Endwerte</p>
-                <ul>
-                  {#each history[0].centersBefore as startCenter, centerIndex}
-                    <li>
-                      <span class="mono">C{centerIndex + 1}</span>
-                      <span class="mono">{formatCoord(startCenter)}</span>
-                      <span aria-hidden="true">→</span>
-                      <span class="mono">{formatCoord(latest?.update.newCenters[centerIndex] ?? startCenter)}</span>
-                    </li>
-                  {/each}
-                </ul>
-              </div>
-            {/if}
-          </div>
-        {:else if limitReached}
-          <div class="notice" role="status">
-            <h3>Iterationsgrenze erreicht</h3>
-            <p>Nach {history.length} Iterationen ändern sich die Mittelpunkte noch. Der Lauf endet hier.</p>
+  {#if stage === 'done' && latest}
+    <div class="notice" role="status">
+      {#if converged}
+        <p>Die Mittelpunkte ändern sich nicht mehr. Die Zuordnung bleibt damit gleich.</p>
+        {#if history.length > 1}
+          <div class="final-centers">
+            <p class="final-centers-title">Startwerte → Endwerte</p>
+            <ul>
+              {#each init.centers as startCenter, centerIndex}
+                <li>
+                  <span class="mono">C{centerIndex + 1}</span>
+                  <span class="mono">{formatCoord(startCenter)}</span>
+                  <span aria-hidden="true">→</span>
+                  <span class="mono">{formatCoord(latest.update.newCenters[centerIndex])}</span>
+                </li>
+              {/each}
+            </ul>
           </div>
         {/if}
+      {:else if limitReached}
+        <p>Nach {history.length} Iterationen ändern sich die Mittelpunkte noch. Der Lauf endet hier.</p>
       {/if}
-    {/if}
+    </div>
   {/if}
+  <details class="init-record" open={!pending && !latest}>
+    <summary>Startwerte</summary>
+    <p class="method">{methodText(init)}</p>
+    <div class="init-centers">
+      {#each init.centers as center, index}
+        <span class="init-center" style={`--cluster: ${clusterColor(index)}`}>
+          <span class="swatch" aria-hidden="true"></span>
+          C{index + 1}
+          <span class="mono">{formatCoord(center)}</span>
+        </span>
+      {/each}
+    </div>
+  </details>
 </section>
 
 <style>
   .panel {
     min-width: 0;
     background: var(--color-sheet);
-    border-top: var(--rule-bar) solid var(--color-ink);
-    padding: var(--space-lg);
+    margin-top: var(--space-xs);
   }
 
   .init-record {
     padding: var(--space-md) 0;
-    border-bottom: var(--rule-hair) solid var(--color-rule);
+    margin-top: var(--space-sm);
   }
 
-  .init-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2xs) var(--space-md);
+  .init-record summary, .assignment-record summary {
+    font-weight: 600;
+    color: var(--color-ink-2);
+    cursor: pointer;
+    padding-block: 0.4rem;
+  }
+
+  .assignment-record {
+    margin-top: var(--space-sm);
   }
 
   h3 {
@@ -211,11 +207,8 @@
     color: var(--color-ink);
   }
 
-  .step-block {
-    padding-top: var(--space-md);
-  }
-
   .step-block.current {
+    padding-top: var(--space-sm);
     padding-bottom: var(--space-md);
     border-bottom: var(--rule-hair) solid var(--color-rule);
   }
@@ -229,21 +222,18 @@
     margin-bottom: var(--space-sm);
   }
 
-  .step-tag {
-    padding: var(--space-3xs) var(--space-2xs);
-    border: 1px solid var(--color-accent-2);
-    border-radius: 2px;
-    color: var(--color-accent-2);
-    font-size: 12px;
+  .step-head h3, .iteration:not(.iteration--old) .iteration-title {
+    font-size: var(--text-section);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--tracking-display);
   }
 
   .iteration {
-    border-top: var(--rule-bar) solid var(--color-rule-2);
     content-visibility: auto;
     contain-intrinsic-size: auto 20rem;
   }
 
-  .iteration summary {
+  .iteration > summary {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -255,20 +245,21 @@
     transition: background-color var(--dur-micro) var(--ease-out);
   }
 
-  .iteration summary::-webkit-details-marker {
+  .iteration > summary::-webkit-details-marker {
     display: none;
   }
 
-  .iteration summary::before {
-    content: "+";
-    width: 1rem;
-    font-family: var(--font-outlier);
-    font-size: var(--text-sm);
-    color: var(--color-accent);
+  .iteration > summary::before {
+    content: "";
+    width: 0.48rem;
+    height: 0.48rem;
+    border: solid var(--color-muted);
+    border-width: 0 2px 2px 0;
+    transform: translateY(-0.2rem) rotate(-45deg);
   }
 
-  .iteration[open] summary::before {
-    content: "−";
+  .iteration[open] > summary::before {
+    transform: translate(0.2rem, -0.25rem) rotate(45deg);
   }
 
   .iteration summary:hover {
@@ -281,7 +272,8 @@
   }
 
   .iteration-title {
-    flex: 1;
+    flex: 1 0 auto;
+    max-width: 100%;
     font-family: var(--font-display);
     font-size: var(--text-md);
     font-weight: 600;
@@ -300,10 +292,10 @@
   .done-tag {
     padding: var(--space-3xs) var(--space-2xs);
     border: 1px solid var(--color-accent-2);
-    border-radius: 2px;
+    border-radius: 5px;
     color: var(--color-accent-2);
     font-family: var(--font-body);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   .iteration-body {
@@ -315,21 +307,13 @@
     color: var(--color-ink-2);
   }
 
-  .calculation-heading {
-    margin: var(--space-md) 0 var(--space-xs);
-    font-family: var(--font-display);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    line-height: 1.25;
-    color: var(--color-ink-2);
-  }
-
   .center-summary {
     margin-top: var(--space-sm);
     padding-top: var(--space-xs);
     border-top: var(--rule-hair) solid var(--color-rule);
     font-family: var(--font-outlier);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
+    font-weight: 600;
     line-height: 1.5;
     color: var(--color-ink-2);
     overflow-wrap: anywhere;
@@ -354,18 +338,9 @@
 
   .notice {
     margin-top: var(--space-xl);
-    padding: var(--space-md) 0 var(--space-md) var(--space-md);
-    border-left: var(--rule-bar) solid var(--color-rule-2);
-    background: color-mix(in oklab, var(--color-paper-3) 22%, transparent);
-  }
-
-  .notice--done {
-    border-left-color: var(--color-accent);
-    background: color-mix(in oklab, var(--color-accent) 6%, transparent);
-  }
-
-  .notice h3 {
-    font-size: var(--text-md);
+    padding: var(--space-md);
+    background: var(--color-paper-2);
+    border-radius: var(--radius-pill);
   }
 
   .notice p {
@@ -384,7 +359,7 @@
   .final-centers-title {
     margin: 0;
     font-family: var(--font-body);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     color: var(--color-muted);
   }
 
@@ -394,7 +369,7 @@
     margin: var(--space-xs) 0 0;
     padding: 0;
     list-style: none;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .final-centers li {
@@ -404,9 +379,4 @@
     gap: var(--space-xs);
   }
 
-  @media (max-width: 60rem) {
-    .panel {
-      padding: var(--space-md);
-    }
-  }
 </style>

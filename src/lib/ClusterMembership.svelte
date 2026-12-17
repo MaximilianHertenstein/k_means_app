@@ -24,7 +24,7 @@
     <thead>
       <tr>
         <th scope="col">Cluster</th>
-          <th scope="col">Punkte</th>
+        <th scope="col">Punkte</th>
         <th scope="col" class="count-head">Anzahl</th>
       </tr>
     </thead>
@@ -145,7 +145,7 @@
 
   .cluster-coord {
     font-family: var(--font-outlier);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--color-muted);
     overflow-wrap: anywhere;
@@ -167,7 +167,7 @@
     border-radius: var(--radius-pill);
     background: color-mix(in oklab, var(--cluster) 7%, var(--color-sheet));
     font-family: var(--font-outlier);
-    font-size: 0.8125rem;
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     color: var(--color-ink);
     white-space: nowrap;

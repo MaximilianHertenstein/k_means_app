@@ -23,6 +23,7 @@ npm run preview
 ## Funktionen
 
 - Startet mit einem 1D-Beispiel; Dimension von 1 bis 5 einstellbar.
+- Die Oberfläche startet schwarz mit weißer Schrift. Oben rechts schaltet die Sonne auf den hellen Modus für den Beamer, der Mond zurück auf Schwarz. Der Browser merkt sich die Auswahl.
 - Datenpunkte einzeln oder als Text eingeben. Bei n Punkten gilt 1 ≤ k ≤ n.
 - Startmittelpunkte auf vier Wegen festlegen:
   - erste k Datenpunkte,
@@ -52,7 +53,7 @@ npm run preview
 
 ## Technik
 
-Svelte 5 mit TypeScript und Vite, Node.js 24. Formeln werden mit KaTeX als LaTeX gesetzt. Die Schriften Hanken Grotesk, Newsreader und IBM Plex Mono werden über Fontsource lokal ausgeliefert. Es gibt kein Backend.
+Svelte 5 mit TypeScript und Vite, Node.js 24. Formeln werden mit KaTeX als LaTeX gesetzt. Hanken Grotesk wird über Fontsource lokal ausgeliefert. Es gibt kein Backend.
 
 ## Deployment auf GitHub Pages
 

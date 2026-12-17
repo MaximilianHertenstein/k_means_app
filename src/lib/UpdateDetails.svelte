@@ -15,14 +15,15 @@
 
 <p class="sum-formula"><MathFormula tex={meanFormulaTex} /></p>
 
-<div class="mean-list">
+<div class="mean-list" class:one-dimensional={points[0].length === 1}>
   {#each update.calculations as calculation (calculation.clusterIndex)}
     <section class="mean-block" style={`--cluster: ${clusterColor(calculation.clusterIndex)}`}>
       <header class="block-head">
-        <span class="swatch" aria-hidden="true"></span>
         <h4>C{calculation.clusterIndex + 1}</h4>
-        <span class="old-center">vorher {formatCoord(update.centersBefore[calculation.clusterIndex])}</span>
         <span class="member-count">{calculation.count} {calculation.count === 1 ? 'Punkt' : 'Punkte'}</span>
+        {#if calculation.unchanged && !calculation.empty}
+          <span class="state-tag">unverändert</span>
+        {/if}
       </header>
 
       {#if calculation.empty}
@@ -31,13 +32,6 @@
           <span class="mono">{formatCoord(calculation.means)}</span>.
         </p>
       {:else}
-        <p class="members">
-          <span class="members-label">Zugeordnet:</span>
-          {#each calculation.memberIndices as pointIndex, index}
-            P{pointIndex + 1}&#160;<span class="mono">{formatCoord(points[pointIndex])}</span>{#if index < calculation.memberIndices.length - 1}<span class="comma">,</span>{' '}{/if}
-          {/each}
-        </p>
-
         <div class="mean-formulas">
           {#each calculation.sums as _sum, dimensionIndex}
             <div class="mean-equation">
@@ -53,16 +47,12 @@
             </div>
           {/each}
         </div>
+        <p class="members">
+          {#each calculation.memberIndices as pointIndex, index}
+            P{pointIndex + 1}{#if points[pointIndex].length > 1}&#160;{formatCoord(points[pointIndex])}{/if}{#if index < calculation.memberIndices.length - 1}{', '}{/if}
+          {/each}
+        </p>
       {/if}
-
-      <footer class="block-foot">
-        <span class="new-center">C{calculation.clusterIndex + 1} neu: <span class="mono">{formatCoord(calculation.means)}</span></span>
-        {#if calculation.unchanged}
-          <span class="state-tag">unverändert</span>
-        {:else}
-          <span class="state-tag state-tag--moved">verschoben</span>
-        {/if}
-      </footer>
     </section>
   {/each}
 </div>
@@ -77,21 +67,20 @@
   }
 
   .mean-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-lg);
     min-width: 0;
   }
 
   .mean-block {
-    min-width: 0;
-    padding: var(--space-sm) 0 var(--space-sm) var(--space-md);
-    border-left: 2px solid var(--cluster);
-    border-top: var(--rule-hair) solid var(--color-rule);
+    width: 100%;
   }
 
-  .mean-block:first-child {
-    border-top: 0;
-    padding-top: 0;
+  .one-dimensional .mean-block {
+    width: max-content;
+    max-width: 100%;
+    flex-grow: 1;
   }
 
   .block-head {
@@ -105,29 +94,16 @@
   h4 {
     margin: 0;
     font-family: var(--font-display);
-    font-size: var(--text-md);
+    font-size: var(--text-title);
     font-weight: 600;
     line-height: 1.2;
-    color: var(--color-ink);
+    color: var(--cluster);
   }
 
-  .swatch {
-    width: 8px;
-    height: 8px;
-    align-self: center;
-    background: var(--cluster);
-    border-radius: 1px;
-  }
-
-  .old-center,
+  .state-tag,
   .member-count {
     font-size: var(--text-xs);
     color: var(--color-muted);
-  }
-
-  .member-count {
-    margin-left: auto;
-    font-family: var(--font-outlier);
   }
 
   .members {
@@ -137,15 +113,6 @@
     color: var(--color-ink-2);
     line-height: 1.6;
     overflow-wrap: anywhere;
-  }
-
-  .members-label {
-    color: var(--color-muted);
-    margin-right: var(--space-2xs);
-  }
-
-  .comma {
-    margin-right: var(--space-3xs);
   }
 
   .mono {
@@ -169,33 +136,6 @@
     overscroll-behavior-inline: contain;
     padding: var(--space-2xs) 0;
     scrollbar-width: thin;
-  }
-
-  .block-foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-sm);
-    margin-top: var(--space-xs);
-  }
-
-  .new-center {
-    font-size: var(--text-sm);
-    color: var(--color-ink);
-  }
-
-  .state-tag {
-    padding: var(--space-3xs) var(--space-2xs);
-    border: 1px solid var(--color-rule);
-    border-radius: 2px;
-    font-family: var(--font-body);
-    font-size: 12px;
-    color: var(--color-muted);
-  }
-
-  .state-tag--moved {
-    border-color: var(--cluster);
-    color: var(--color-ink);
   }
 
   .empty-note {

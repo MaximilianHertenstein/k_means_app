@@ -11,6 +11,9 @@
     assignments?: number[] | null;
     editable?: boolean;
     showRegions?: boolean;
+    showValues: boolean;
+    focusedPoint: number | null;
+    condensed: boolean;
     ghostCenters?: Point[] | null;
     ghostLabel?: string;
     showConnections?: boolean;
@@ -25,6 +28,9 @@
     assignments = null,
     editable = false,
     showRegions = true,
+    showValues,
+    focusedPoint,
+    condensed,
     ghostCenters = null,
     ghostLabel = 'alt',
     showConnections = false,
@@ -33,16 +39,15 @@
 
   let svgElement = $state<SVGSVGElement | null>(null);
   let frameWidth = $state(0);
+  let frameHeight = $state(0);
   let dragging = $state<number | null>(null);
   let frozenDomain = $state.raw<{ xAxis: Axis; yAxis: Axis } | null>(null);
   let nudgeAnnouncement = $state('');
 
   const isTwoDimensional = $derived(dimension === 2);
-  const WIDTH = $derived(frameWidth > 0 ? Math.min(Math.max(frameWidth, 280), 1100) : 820);
+  const WIDTH = $derived(frameWidth || 820);
   const compact = $derived(WIDTH < 520);
-  const height = $derived(
-    isTwoDimensional ? Math.max(300, Math.min(520, Math.round(WIDTH * 0.8))) : compact ? 280 : 300,
-  );
+  const height = $derived(frameHeight || 360);
   const margin = $derived(
     isTwoDimensional
       ? {
@@ -51,35 +56,18 @@
           top: compact ? 24 : 28,
           bottom: compact ? 46 : 54,
         }
-      : { left: compact ? 42 : 62, right: compact ? 18 : 28, top: 24, bottom: 24 },
+      : { left: compact ? 20 : 42, right: compact ? 32 : 54, top: 12, bottom: 12 },
   );
   const plotWidth = $derived(WIDTH - margin.left - margin.right);
   const plotHeight = $derived(height - margin.top - margin.bottom);
-  const tickTarget = $derived(compact ? 4 : 6);
-  const axisY1D = $derived(height - 112);
-  const centerY1D = $derived(height - 54);
-  const rowY1D = $derived([0, 1, 2, 3].map((row) => axisY1D - 28 * (row + 1)));
+  const tickTarget = $derived(Math.min(16, Math.max(4, Math.floor(plotWidth / 60))));
+  const axisY1D = $derived(centers.length ? height - 108 : height * 0.68);
+  const centerY1D = $derived(height - 47);
+  const valuesVisible = $derived(showValues && !isTwoDimensional && points.length <= 18);
 
   type Axis = { min: number; max: number; ticks: number[] };
 
-  function niceAxis(min: number, max: number, targetTicks = 6): Axis {
-    if (!Number.isFinite(min) || !Number.isFinite(max)) {
-      return { min: 0, max: 10, ticks: [0, 2, 4, 6, 8, 10] };
-    }
-
-    let low = min;
-    let high = max;
-    if (high - low <= Math.abs(high) * 1e-12) {
-      const padding = Math.abs(high) * 0.5 || 1;
-      low -= padding;
-      high += padding;
-    }
-
-    const padding = (high - low) * 0.06;
-    low -= padding;
-    high += padding;
-
-    const roughStep = (high - low) / targetTicks;
+  function niceStep(roughStep: number) {
     const magnitude = 10 ** Math.floor(Math.log10(roughStep));
     const normalized = roughStep / magnitude;
     let step: number;
@@ -88,22 +76,17 @@
     else if (normalized < 3) step = 2.5;
     else if (normalized < 7.5) step = 5;
     else step = 10;
-    step *= magnitude;
+    return step * magnitude;
+  }
 
-    const start = Math.floor(low / step) * step;
-    const end = Math.ceil(high / step) * step;
+  function axis(min: number, max: number, step: number): Axis {
+    const start = Math.ceil(min / step - 1e-9);
+    const end = Math.floor(max / step + 1e-9);
     const ticks: number[] = [];
-    const intervals = Math.round((end - start) / step);
-    for (let i = 0; i <= intervals; i++) {
-      const value = start + i * step;
-      ticks.push(Math.abs(value) < step / 1000 ? 0 : value);
+    for (let i = start; i <= end; i++) {
+      ticks.push(i * step);
     }
-
-    return {
-      min: ticks[0],
-      max: ticks[ticks.length - 1],
-      ticks,
-    };
+    return { min, max, ticks };
   }
 
   const geometry = $derived.by(() => {
@@ -123,12 +106,34 @@
       if (dimension === 2) allY.push(center[1]);
     }
 
-    const xAxis = niceAxis(Math.min(...allX), Math.max(...allX), tickTarget);
-    const yAxis = dimension === 2
-      ? niceAxis(Math.min(...allY), Math.max(...allY), tickTarget)
-      : { min: 0, max: 1, ticks: [] };
+    const left = Math.min(...allX);
+    const right = Math.max(...allX);
+    if (!isTwoDimensional) {
+      const padding = right - left <= Math.abs(right) * 1e-12
+        ? Math.abs(right) * 0.56 || 1.12
+        : (right - left) * 0.06;
+      const step = niceStep((right - left + 2 * padding) / tickTarget);
+      return {
+        xAxis: axis(Math.floor((left - padding) / step) * step, Math.ceil((right + padding) / step) * step, step),
+        yAxis: { min: 0, max: 1, ticks: [] },
+      };
+    }
 
-    return { xAxis, yAxis };
+    // Both axes must use the same units per pixel for visual distances to be comparable.
+    const bottom = Math.min(...allY);
+    const top = Math.max(...allY);
+    const span = Math.max(right - left, top - bottom);
+    const magnitude = Math.max(Math.abs(left), Math.abs(right), Math.abs(bottom), Math.abs(top));
+    const units = span <= magnitude * 1e-12
+      ? (magnitude || 2) / Math.min(plotWidth, plotHeight)
+      : Math.max((right - left) / Math.max(1, plotWidth - 64), (top - bottom) / Math.max(1, plotHeight - 64));
+    const step = niceStep(units * 40);
+    const x = (left + right) / 2;
+    const y = (bottom + top) / 2;
+    return {
+      xAxis: axis(x - units * plotWidth / 2, x + units * plotWidth / 2, step),
+      yAxis: axis(y - units * plotHeight / 2, y + units * plotHeight / 2, step),
+    };
   });
 
   function scaleX(value: number): number {
@@ -151,26 +156,43 @@
     return min + ((margin.top + plotHeight - pixel) / plotHeight) * (max - min);
   }
 
+  const rowGap = $derived(valuesVisible ? 62 : 40);
+  const pointRows = $derived.by(() => {
+    if (isTwoDimensional) return { rows: [], count: 0 };
+    const sorted = points
+      .map((point, index) => ({ value: point[0], index }))
+      .sort((a, b) => a.value - b.value);
+    const maxRows = points.length <= 18 ? points.length : 3;
+    const rightEdges: number[] = [];
+    const rows = Array.from({ length: points.length }, () => 0);
+
+    for (const item of sorted) {
+      const pixelX = scaleX(item.value);
+      const halfWidth = valuesVisible ? Math.max(compact ? 17 : 20, formatNumber(item.value).length * 5) : 17;
+      let row = 0;
+      while (row < maxRows - 1 && pixelX - halfWidth < rightEdges[row]) row += 1;
+      rows[item.index] = row;
+      rightEdges[row] = pixelX + halfWidth;
+    }
+    return { rows, count: rightEdges.length };
+  });
+
+  // Keep the highest label above its dot and below the region names, even on narrow screens.
+  const rowSpan = $derived((pointRows.count - 1) * rowGap);
+  const minHeight = $derived(isTwoDimensional ? 0 : centers.length
+    ? 108 + rowSpan + (valuesVisible ? 112 : 90)
+    : (rowSpan + (valuesVisible ? 86 : 64)) / 0.68);
+
   const pointPositions = $derived.by(() => {
     if (isTwoDimensional) {
       return points.map((point) => ({ x: scaleX(point[0]), y: scaleY(point[1]) }));
     }
 
-    const sorted = points
-      .map((point, index) => ({ value: point[0], index }))
-      .sort((a, b) => a.value - b.value);
-    const lastX = [-Infinity, -Infinity, -Infinity, -Infinity];
-    const rows = Array.from({ length: points.length }, () => 0);
-
-    for (const item of sorted) {
-      const pixelX = scaleX(item.value);
-      let row = 0;
-      while (row < rowY1D.length - 1 && pixelX - lastX[row] < 27) row += 1;
-      rows[item.index] = row;
-      lastX[row] = pixelX;
-    }
-
-    return points.map((point, index) => ({ x: scaleX(point[0]), y: rowY1D[rows[index]] }));
+    const offset = Math.max(24, (axisY1D - rowSpan - (centers.length ? 62 : 24)) / 2);
+    return points.map((point, index) => ({
+      x: scaleX(point[0]),
+      y: axisY1D - offset - rowGap * pointRows.rows[index],
+    }));
   });
 
   const centerPositions = $derived(
@@ -188,6 +210,26 @@
       y: isTwoDimensional ? scaleY(center[1]) : centerY1D,
     })),
   );
+
+  // Place the labels beside crowded points without moving the data markers.
+  const planeLabels = $derived.by(() => {
+    if (!isTwoDimensional) return [];
+    const markers = [...pointPositions, ...centerPositions, ...ghostPositions];
+    const labels: (Vec | undefined)[] = [];
+    const offsets = [[0, -22], [28, 0], [-28, 0], [0, 22], [22, -20], [-22, -20], [22, 20], [-22, 20]];
+    for (const [index, marker] of [...pointPositions, ...centerPositions].entries()) {
+      if (index < points.length && points.length > 18 && index !== focusedPoint) {
+        labels.push(undefined);
+        continue;
+      }
+      const candidates = offsets.map(([dx, dy]) => ({ x: marker.x + dx, y: marker.y + dy }));
+      labels.push(candidates.find(({ x, y }) =>
+        x > margin.left + 15 && x < WIDTH - 16 && y > 12 && y < height - margin.bottom - 8 &&
+        !markers.some((p) => Math.abs(x - p.x) < 24 && Math.abs(y - p.y) < 19) &&
+        !labels.some((p) => p && Math.abs(x - p.x) < 34 && Math.abs(y - p.y) < 21)));
+    }
+    return labels;
+  });
 
   const clipRect = $derived({
     x: margin.left,
@@ -262,9 +304,9 @@
       });
     }
 
-    // Clip in data coordinates: one x unit and one y unit need not be equally wide on screen.
+    // Clip in data coordinates before projecting the polygons onto the grid.
     const { xAxis, yAxis } = geometry;
-    const markers = [...pointPositions, ...centerPositions];
+    const markers = [...pointPositions, ...centerPositions, ...planeLabels.filter((p) => p !== undefined)];
     return unique.map((center) => {
       const { index } = center;
       let polygon: Vec[] = [
@@ -287,7 +329,7 @@
         x: (centroid.x + x) / 2, y: (centroid.y + y) / 2,
       }))];
       const label = candidates.find(({ x, y }) =>
-        !markers.some((p) => Math.abs(x - p.x) < 27 && Math.abs(y - p.y) < 24));
+        !markers.some((p) => Math.abs(x - p.x) < 42 && Math.abs(y - p.y) < 38));
       return {
         index,
         path: polygon
@@ -387,7 +429,9 @@
   }
 </script>
 
-<div class="plot-frame" bind:clientWidth={frameWidth}>
+<div class="plot-frame" class:condensed class:plane={isTwoDimensional} class:with-centers={centers.length > 0}
+  style:min-height={`${minHeight}px`}
+  bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
 <svg
   bind:this={svgElement}
   class="plot"
@@ -405,6 +449,9 @@
   </title>
 
   <defs>
+    <pattern id="plot-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="0.9" fill="var(--color-rule-2)" opacity=".55" />
+    </pattern>
     <marker id="plot-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 0 L 8 4 L 0 8 z" fill="var(--color-muted)" />
     </marker>
@@ -412,21 +459,14 @@
       <rect x={clipRect.x} y={clipRect.y} width={clipRect.width} height={clipRect.height} />
     </clipPath>
   </defs>
+  {#if !isTwoDimensional}
+    <rect width="100%" height="100%" fill="url(#plot-dots)" />
+  {/if}
 
   <g class="regions" aria-hidden="true">
     {#each regions as region (region.index)}
       {#if region.path}
-        <path d={region.path} fill={clusterColor(region.index)} fill-opacity="0.09" />
-      {/if}
-    {/each}
-  </g>
-
-  <g class="region-labels" aria-hidden="true">
-    {#each regions as region (region.index)}
-      {#if region.label}
-        <text x={region.label.x} y={region.label.y} class="region-label" text-anchor="middle">
-          C{region.index + 1}
-        </text>
+        <path d={region.path} fill={clusterColor(region.index)} fill-opacity="0.12" />
       {/if}
     {/each}
   </g>
@@ -506,24 +546,34 @@
     </g>
   {:else}
     <g class="axes" aria-hidden="true">
-      <line x1={margin.left} y1={axisY1D} x2={margin.left + plotWidth} y2={axisY1D} class="axis-line" />
+      <line x1={margin.left} y1={axisY1D} x2={margin.left + plotWidth + 12} y2={axisY1D} class="axis-line" marker-end="url(#plot-arrow)" />
       {#each geometry.xAxis.ticks as tick}
         <line
           x1={scaleX(tick)}
-          y1={axisY1D}
+          y1={axisY1D - 5}
           x2={scaleX(tick)}
           y2={axisY1D + 6}
           class="axis-line"
         />
-        <text x={scaleX(tick)} y={axisY1D + 24} class="axis-text" text-anchor="middle">
+        <text x={scaleX(tick)} y={axisY1D + 28} class="axis-text" text-anchor="middle">
           {formatNumber(tick)}
         </text>
       {/each}
-      <text x={margin.left + plotWidth} y={axisY1D + 44} class="axis-title" text-anchor="end">
+      <text x={WIDTH - (compact ? 12 : 22)} y={axisY1D + 5} class="axis-title" text-anchor="middle">
         x
       </text>
     </g>
   {/if}
+
+  <g class="region-labels" aria-hidden="true">
+    {#each regions as region (region.index)}
+      {#if region.label}
+        <text x={region.label.x} y={region.label.y} class="region-label" text-anchor="middle" fill={clusterColor(region.index)}>
+          C{region.index + 1}
+        </text>
+      {/if}
+    {/each}
+  </g>
 
   {#if showConnections && assignments && isTwoDimensional}
     <g class="connections" clip-path="url(#plot-clip)" aria-hidden="true">
@@ -543,7 +593,9 @@
   <g class="ghosts" aria-hidden="true">
     {#each ghostPositions as ghost, index}
       {#if ghostCenters && !samePoint(ghostCenters[index], centers[index])}
-        <circle cx={ghost.x} cy={ghost.y} r="7" class="ghost-center" />
+        <circle cx={ghost.x} cy={ghost.y} r="7" class="ghost-center">
+          <title>C{index + 1} {ghostLabel} {formatCoord(ghostCenters[index])}</title>
+        </circle>
         <line
           x1={ghost.x}
           y1={ghost.y}
@@ -552,46 +604,53 @@
           class="ghost-line"
           marker-end="url(#plot-arrow)"
         />
-        <text
-          x={ghost.x}
-          y={ghost.y - 14}
-          class="ghost-label"
-          text-anchor="middle"
-        >
-          C{index + 1} {ghostLabel}
-        </text>
+        {#if !isTwoDimensional}
+          <text x={ghost.x} y={ghost.y - 14} class="ghost-label" text-anchor="middle">
+            C{index + 1} {ghostLabel}
+          </text>
+        {/if}
       {/if}
     {/each}
   </g>
 
   <g class="points">
     {#each points as point, index}
-      <g class="point" style={`--cluster: ${assignments ? clusterColor(assignments[index]) : 'var(--color-ink-2)'}`}>
+      <g class="point" class:focused={focusedPoint === index} style={`--cluster: ${assignments ? clusterColor(assignments[index]) : 'var(--color-ink)'}`}>
         {#if !isTwoDimensional}
           <line
             x1={pointPositions[index].x}
             y1={pointPositions[index].y + 6}
             x2={pointPositions[index].x}
-            y2={axisY1D - 6}
+            y2={axisY1D}
             class="point-stem"
           />
+        {/if}
+        {#if focusedPoint === index}
+          <circle cx={pointPositions[index].x} cy={pointPositions[index].y} r="14" class="focus-ring" />
         {/if}
         <circle
           cx={pointPositions[index].x}
           cy={pointPositions[index].y}
-          r="6"
+          r={compact ? 6 : 8}
           class="point-dot"
         >
           <title>P{index + 1} {formatCoord(point)}</title>
         </circle>
-        {#if points.length <= 18}
+        {#if isTwoDimensional && planeLabels[index]}
+          <text x={planeLabels[index].x} y={planeLabels[index].y + 6} class="point-label" text-anchor="middle">
+            P{index + 1}
+          </text>
+        {:else if !isTwoDimensional && (points.length <= 18 || focusedPoint === index)}
           <text
             x={pointPositions[index].x}
-            y={pointPositions[index].y - 10}
+            y={pointPositions[index].y - (valuesVisible ? 38 : 16)}
             class="point-label"
             text-anchor="middle"
           >
             P{index + 1}
+            {#if valuesVisible}
+              <tspan x={pointPositions[index].x} dy="20" class="point-value">{formatNumber(point[0])}</tspan>
+            {/if}
           </text>
         {/if}
       </g>
@@ -600,6 +659,7 @@
 
   <g class="centers">
     {#each centers as center, index}
+      {@const label = planeLabels[points.length + index]}
       <g class="center" style={`--cluster: ${clusterColor(index)}`}>
         {#if !isTwoDimensional}
           <line
@@ -622,33 +682,18 @@
           onkeydown={(event) => nudgeCenter(event, index)}
         >
           <circle r="22" class="center-hit" />
-          <path d="M 0 -8 L 8 0 L 0 8 L -8 0 Z" class="center-diamond" />
+          <path d="M 0 -10 L 10 0 L 0 10 L -10 0 Z" class="center-diamond" />
           <circle r="2.2" class="center-core" />
           <title>
             {centerLabel(index)} {formatCoord(center)}{editable ? ' · im Diagramm ziehen' : ''}
           </title>
         </g>
 
-        {#if !compact}
-          {#if isTwoDimensional}
-            <text
-              x={centerPositions[index].x + 12}
-              y={centerPositions[index].y + 20}
-              class="center-label"
-              text-anchor="start"
-            >
-              {centerLabel(index)}
-            </text>
-          {:else}
-            <text
-              x={centerPositions[index].x}
-              y={centerY1D + 22}
-              class="center-label"
-              text-anchor="middle"
-            >
-              {centerLabel(index)}
-            </text>
-          {/if}
+        {#if !isTwoDimensional || label}
+          <text x={label?.x ?? centerPositions[index].x} y={label ? label.y + 5 : centerY1D + 22}
+            class="center-label" text-anchor="middle">
+            {centerLabel(index)}
+          </text>
         {/if}
       </g>
     {/each}
@@ -666,11 +711,22 @@
   .plot-frame {
     width: 100%;
     min-width: 0;
+    height: clamp(330px, calc(100dvh - 13rem), 48vw);
+  }
+
+  .with-centers { height: clamp(360px, 54dvh, 680px); }
+  .plane { height: clamp(380px, 68dvh, 880px); }
+  .condensed { height: clamp(285px, 31dvh, 420px); }
+  .plane.condensed { height: clamp(370px, 48dvh, 620px); }
+
+  @media (max-width: 59rem) {
+    .plot-frame { height: clamp(325px, 48vw, 460px); }
+    .with-centers:not(.plane) { height: clamp(345px, 48vw, 410px); }
   }
 
   .plot {
     width: 100%;
-    height: auto;
+    height: 100%;
     overflow: visible;
     user-select: none;
   }
@@ -682,8 +738,8 @@
   }
 
   .axis-line {
-    stroke: var(--color-rule-2);
-    stroke-width: 1;
+    stroke: var(--color-muted);
+    stroke-width: 1.5;
     vector-effect: non-scaling-stroke;
   }
 
@@ -691,15 +747,15 @@
   .point-label,
   .center-label {
     font-family: var(--font-outlier);
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
     fill: var(--color-muted);
   }
 
   .axis-title {
     font-family: var(--font-body);
-    font-size: 14px;
-    font-style: normal;
+    font-size: var(--text-md);
+    font-style: italic;
     fill: var(--color-muted);
   }
 
@@ -709,28 +765,49 @@
 
   .point-dot {
     fill: var(--cluster);
-    stroke: color-mix(in oklab, var(--color-ink) 42%, var(--color-sheet));
-    stroke-width: 1;
+    stroke: var(--color-sheet);
+    stroke-width: 1.5;
+  }
+
+  .focus-ring {
+    fill: none;
+    stroke: var(--color-focus);
+    stroke-width: 2;
+  }
+
+  .focused {
+    --cluster: var(--color-focus) !important;
   }
 
   .point-stem {
     stroke: var(--cluster);
-    stroke-width: 1;
-    opacity: 0.42;
+    stroke-width: 1.5;
+    opacity: 0.55;
   }
 
   .point-label {
-    fill: var(--color-ink-2);
+    fill: var(--cluster);
     paint-order: stroke;
     stroke: var(--color-sheet);
     stroke-width: 3px;
     stroke-linejoin: round;
-    font-size: 12px;
+    font-size: var(--text-md);
+    font-weight: 650;
+  }
+
+  .point-value {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    fill: var(--color-muted);
+  }
+
+  @media (max-width: 48rem) {
+    .axis-text, .point-label, .point-value { font-size: 14px; }
   }
 
   .connection-line {
     stroke-width: 1;
-    opacity: 0.24;
+    opacity: 0.65;
     vector-effect: non-scaling-stroke;
   }
 
@@ -754,8 +831,8 @@
   }
 
   .center-label {
-    fill: var(--color-ink);
-    font-weight: 500;
+    fill: var(--cluster);
+    font-weight: 650;
     paint-order: stroke;
     stroke: var(--color-sheet);
     stroke-width: 3px;
@@ -763,21 +840,19 @@
   }
 
   .region-label {
-    fill: var(--color-ink-2);
     font-family: var(--font-body);
-    font-size: 12px;
-    font-weight: 500;
+    font-size: var(--text-sm);
+    font-weight: 700;
     paint-order: stroke;
     stroke: var(--color-sheet);
     stroke-width: 3px;
     stroke-linejoin: round;
-    opacity: 0.85;
   }
 
   .ghost-label {
     fill: var(--color-muted);
     font-family: var(--font-outlier);
-    font-size: 11px;
+    font-size: 0.875rem;
     paint-order: stroke;
     stroke: var(--color-sheet);
     stroke-width: 3px;
@@ -829,7 +904,7 @@
   }
 
   .plot-caption {
-    margin-top: var(--space-2xs);
+    padding: var(--space-2xs) var(--space-sm) var(--space-xs);
     font-size: var(--text-xs);
     color: var(--color-muted);
   }

@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-17T17:04:16Z",
+  "title": "Design System: K-Means-Werkstatt",
+  "extensions": {
+    "colorMeta": {
+      "ink": { "role": "primary", "displayName": "Schriftweiß", "canonical": "#ffffff", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "ink-2": { "role": "primary", "displayName": "Nebenaktion", "canonical": "#e4e4e4", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "paper": { "role": "neutral", "displayName": "Tafelschwarz", "canonical": "#000000", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "paper-2": { "role": "neutral", "displayName": "Eingabefläche", "canonical": "#101010", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "paper-3": { "role": "neutral", "displayName": "Hervorhebung", "canonical": "#242424", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "muted": { "role": "neutral", "displayName": "Achsengrau", "canonical": "#b0b0b0", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "rule": { "role": "neutral", "displayName": "Trennlinie", "canonical": "#303030", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "rule-2": { "role": "neutral", "displayName": "Feldkontur", "canonical": "#686868", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "focus": { "role": "secondary", "displayName": "Fokusblau", "canonical": "#8bc7ff", "tonalRamp": ["#040c14", "#0f263a", "#1e4567", "#2d6494", "#4e88bd", "#7aaad6", "#b0ceec", "#e5f0fa"] },
+      "error": { "role": "secondary", "displayName": "Fehlerrot", "canonical": "#ff8080", "tonalRamp": ["#170505", "#411214", "#732226", "#a43239", "#d05658", "#e98281", "#fbb6b3", "#fee9e7"] },
+      "cluster-1": { "role": "secondary", "displayName": "C1 · Blau", "canonical": "#77bdff", "tonalRamp": ["#030c16", "#0a263d", "#15456e", "#1f649d", "#4388c7", "#72aadf", "#accff2", "#e4f0fd"] },
+      "cluster-2": { "role": "secondary", "displayName": "C2 · Orange", "canonical": "#ffad63", "tonalRamp": ["#140801", "#381c01", "#633602", "#8b500c", "#bb6e1b", "#d6945b", "#ecc19d", "#fbebdf"] },
+      "cluster-3": { "role": "secondary", "displayName": "C3 · Mint", "canonical": "#51e4ae", "tonalRamp": ["#000f08", "#012c1d", "#024f38", "#0f7252", "#0b9a70", "#4cbc91", "#9bdbbe", "#dff5ea"] },
+      "cluster-4": { "role": "secondary", "displayName": "C4 · Rosa", "canonical": "#ff8fb7", "tonalRamp": ["#15060b", "#3c1424", "#6b2642", "#9a3860", "#c45a83", "#df85a4", "#f3b7ca", "#fee8ee"] },
+      "cluster-5": { "role": "secondary", "displayName": "C5 · Limette", "canonical": "#cbef68", "tonalRamp": ["#090d00", "#1f2802", "#3a4905", "#556a05", "#759014", "#96b248", "#c0d495", "#ebf2dc"] },
+      "cluster-6": { "role": "secondary", "displayName": "C6 · Violett", "canonical": "#bf9aff", "tonalRamp": ["#0d0817", "#291b40", "#4c3272", "#6d4aa3", "#916ccd", "#b093e4", "#d2c0f5", "#f1ebfe"] },
+      "cluster-7": { "role": "secondary", "displayName": "C7 · Gold", "canonical": "#f7d45c", "tonalRamp": ["#0f0b00", "#2d2301", "#504102", "#735e0d", "#9c800c", "#bea245", "#dbca93", "#f4eedc"] },
+      "cluster-8": { "role": "secondary", "displayName": "C8 · Blaugrau", "canonical": "#aec4d8", "tonalRamp": ["#080c0e", "#1d252c", "#374450", "#506374", "#718699", "#96a7b7", "#c1ccd7", "#ebeff3"] },
+      "cluster-9": { "role": "secondary", "displayName": "C9 · Grün", "canonical": "#7bde74", "tonalRamp": ["#030f02", "#052d04", "#065205", "#067605", "#369b32", "#6dbb67", "#a9daa5", "#e3f4e1"] },
+      "cluster-10": { "role": "secondary", "displayName": "C10 · Türkis", "canonical": "#65d8eb", "tonalRamp": ["#010e11", "#022a2f", "#054b55", "#056d7a", "#1593a5", "#5bb4c3", "#a1d5df", "#e1f2f6"] },
+      "cluster-11": { "role": "secondary", "displayName": "C11 · Koralle", "canonical": "#ff8175", "tonalRamp": ["#170504", "#41120f", "#73231e", "#a4342e", "#d0574e", "#ea8378", "#fbb7ae", "#fee9e6"] },
+      "cluster-12": { "role": "secondary", "displayName": "C12 · Orchidee", "canonical": "#f5a2ff", "tonalRamp": ["#120613", "#341638", "#5e2a64", "#863d90", "#ae5fb8", "#ca89d2", "#e4bae9", "#f8e9fa"] },
+      "light-ink": { "role": "primary", "displayName": "Schriftschwarz · Beamer", "canonical": "#000000", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-ink-2": { "role": "primary", "displayName": "Nebenaktion · Beamer", "canonical": "#181818", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-paper": { "role": "neutral", "displayName": "Projektionsweiß", "canonical": "#ffffff", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-paper-2": { "role": "neutral", "displayName": "Eingabefläche · Beamer", "canonical": "#f5f5f5", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-paper-3": { "role": "neutral", "displayName": "Hervorhebung · Beamer", "canonical": "#e2e2e2", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-muted": { "role": "neutral", "displayName": "Achsengrau · Beamer", "canonical": "#414141", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-rule": { "role": "neutral", "displayName": "Trennlinie · Beamer", "canonical": "#b5b5b5", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-rule-2": { "role": "neutral", "displayName": "Feldkontur · Beamer", "canonical": "#595959", "tonalRamp": ["#0b0b0b", "#242424", "#424242", "#606060", "#838383", "#a4a4a4", "#cacaca", "#eeeeee"] },
+      "light-focus": { "role": "secondary", "displayName": "Fokusblau · Beamer", "canonical": "#0059bb", "tonalRamp": ["#030b1b", "#06234a", "#0a4083", "#0f5dbb", "#3681e7", "#69a6fb", "#aacdff", "#e5efff"] },
+      "light-error": { "role": "secondary", "displayName": "Fehlerrot · Beamer", "canonical": "#a71a22", "tonalRamp": ["#180504", "#440e0e", "#781b1c", "#ab282b", "#d84d4a", "#f17d76", "#feb5ae", "#ffe9e6"] },
+      "light-cluster-1": { "role": "secondary", "displayName": "C1 · Blau · Beamer", "canonical": "#004bac", "tonalRamp": ["#030b1a", "#092249", "#123f82", "#1c5cba", "#3e80e6", "#6ea5fa", "#acccff", "#e5efff"] },
+      "light-cluster-2": { "role": "secondary", "displayName": "C2 · Orange · Beamer", "canonical": "#a23d00", "tonalRamp": ["#160602", "#3e1604", "#6f2a06", "#9e3e08", "#c96132", "#e38a66", "#f6bba3", "#ffe9e1"] },
+      "light-cluster-3": { "role": "secondary", "displayName": "C3 · Mint · Beamer", "canonical": "#006449", "tonalRamp": ["#040e09", "#0b2b1f", "#154e3a", "#1f7055", "#449577", "#75b49a", "#aed5c4", "#e5f2ec"] },
+      "light-cluster-4": { "role": "secondary", "displayName": "C4 · Rosa · Beamer", "canonical": "#a31250", "tonalRamp": ["#180409", "#420c20", "#76183b", "#a82356", "#d54978", "#ee7a9b", "#ffb1c4", "#ffe8ed"] },
+      "light-cluster-5": { "role": "secondary", "displayName": "C5 · Limette · Beamer", "canonical": "#516800", "tonalRamp": ["#090d03", "#1f2806", "#39490a", "#546a10", "#758f36", "#99af69", "#c2d2a6", "#ebf1e2"] },
+      "light-cluster-6": { "role": "secondary", "displayName": "C6 · Violett · Beamer", "canonical": "#6421a3", "tonalRamp": ["#0f061a", "#2d1547", "#51287f", "#753bb5", "#9a5fe1", "#b78af6", "#d6bcff", "#f2eaff"] },
+      "light-cluster-7": { "role": "secondary", "displayName": "C7 · Gold · Beamer", "canonical": "#795300", "tonalRamp": ["#100a03", "#302106", "#573d0c", "#7d5913", "#a37b38", "#c19f6a", "#ddc7a6", "#f5ede2"] },
+      "light-cluster-8": { "role": "secondary", "displayName": "C8 · Blaugrau · Beamer", "canonical": "#364861", "tonalRamp": ["#080b10", "#1d252f", "#364355", "#50627b", "#7185a0", "#95a6be", "#c0ccdb", "#ebeff4"] },
+      "light-cluster-9": { "role": "secondary", "displayName": "C9 · Grün · Beamer", "canonical": "#21661b", "tonalRamp": ["#050e04", "#112b0e", "#214e1c", "#31712b", "#52964b", "#7eb578", "#b3d6ae", "#e6f3e4"] },
+      "light-cluster-10": { "role": "secondary", "displayName": "C10 · Türkis · Beamer", "canonical": "#00647a", "tonalRamp": ["#030d11", "#082831", "#104a59", "#196b80", "#3f8fa6", "#72afc3", "#acd2de", "#e4f1f6"] },
+      "light-cluster-11": { "role": "secondary", "displayName": "C11 · Koralle · Beamer", "canonical": "#ad1c0c", "tonalRamp": ["#190403", "#450d07", "#791a0f", "#ad2617", "#da4c3a", "#f37d6a", "#fdb6a9", "#fee9e5"] },
+      "light-cluster-12": { "role": "secondary", "displayName": "C12 · Orchidee · Beamer", "canonical": "#872490", "tonalRamp": ["#130514", "#37113b", "#632169", "#8e3197", "#b755bf", "#d282d9", "#eab6ee", "#fae7fb"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Werkstattname", "purpose": "Titel neben dem Signet in der Kopfzeile." },
+      "section": { "displayName": "Bereichstitel", "purpose": "Eingabebereich und Diagramm." },
+      "title": { "displayName": "Untertitel", "purpose": "Zuordnung und Mittelpunkte in früheren Iterationen." },
+      "body": { "displayName": "Grundschrift", "purpose": "Lauftext mit höchstens 65 Zeichen Breite für einfache Absätze." },
+      "label": { "displayName": "Beschriftung", "purpose": "Phasen und Eingabehinweise." },
+      "coordinate": { "displayName": "Koordinate", "purpose": "Zentrierte, gleich breite Ziffern in Punkt- und Mittelpunktfeldern." },
+      "button": { "displayName": "Nebenaktion", "purpose": "Zurück und ergänzende Textaktionen." },
+      "action": { "displayName": "Hauptaktion", "purpose": "Nächster Schritt unter den Eingaben auf breiten Bildschirmen." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Sanftes Abbremsen der Zustandswechsel." },
+      { "name": "dur-micro", "value": "140ms", "purpose": "Farbwechsel an Feldern und Schaltflächen sowie Druckbewegung." },
+      { "name": "dur-short", "value": "220ms", "purpose": "Schalterknopf und Pfeil der Hauptaktion." },
+      { "name": "reduced-motion", "value": "0.01ms", "purpose": "Übergänge und Animationen bei reduzierter Bewegung." }
+    ],
+    "breakpoints": [
+      { "name": "min-punkte-zweispaltig", "value": "22rem" },
+      { "name": "max-kopf-kompakt", "value": "30rem" },
+      { "name": "max-clustertabelle-kompakt", "value": "36rem" },
+      { "name": "max-seitenabstand-16", "value": "40rem" },
+      { "name": "max-punktabschnitte", "value": "48rem" },
+      { "name": "max-fortschritt-zweite-zeile", "value": "54rem" },
+      { "name": "max-einspaltig", "value": "59rem" },
+      { "name": "max-seitenabstand-24", "value": "60rem" },
+      { "name": "max-eingabespalte-schmal", "value": "70rem" },
+      { "name": "max-hoehe-ab-59.01rem-breite", "value": "50rem" },
+      { "name": "diagrammbreite-unter", "value": "520px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Nächster Schritt",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Die Hauptaktion benennt den unmittelbar folgenden Schritt.",
+      "html": "<button type=\"button\" class=\"ds-primary\">Weiter<svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 12h16m-7-7 7 7-7 7\"/></svg></button>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-xs,8px);width:100%;min-height:3rem;padding:0 var(--space-md,16px);border:1px solid var(--color-accent,#fff);border-radius:var(--radius-pill,8px);background:var(--color-accent,#fff);color:var(--color-accent-ink,#000);font:700 var(--text-md,1.125rem)/1.15 var(--font-display,'Hanken Grotesk Variable',system-ui,sans-serif);cursor:pointer;transition:var(--dur-micro,140ms) var(--ease-out,cubic-bezier(.16,1,.3,1))}.ds-primary svg{transition:transform var(--dur-short,220ms) var(--ease-out,cubic-bezier(.16,1,.3,1))}.ds-primary:hover{background:var(--color-accent-2,#e4e4e4);border-color:var(--color-accent-2,#e4e4e4)}.ds-primary:hover svg{transform:translateX(3px)}.ds-primary:focus-visible{outline:2px solid var(--color-focus,#8bc7ff);outline-offset:2px}.ds-primary:active{transform:translateY(1px)}.ds-primary:disabled{opacity:.55;cursor:not-allowed;transform:none}@media(prefers-reduced-motion:reduce){.ds-primary,.ds-primary svg{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Schritt zurück",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Die umrandete Nebenaktion nimmt einen Rechenschritt zurück.",
+      "html": "<button type=\"button\" class=\"ds-quiet\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 12H4m7-7-7 7 7 7\"/></svg>Schritt zurück</button>",
+      "css": ".ds-quiet{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-xs,8px);min-height:2.6rem;width:100%;padding:0 var(--space-md,16px);border:1px solid var(--color-rule,#303030);border-radius:var(--radius-pill,8px);background:var(--color-paper,#000);color:var(--color-ink-2,#e4e4e4);font:600 var(--text-sm,1rem)/1.15 var(--font-display,'Hanken Grotesk Variable',system-ui,sans-serif);cursor:pointer;transition:var(--dur-micro,140ms) var(--ease-out,cubic-bezier(.16,1,.3,1))}.ds-quiet:hover{background:var(--color-paper-3,#242424)}.ds-quiet:focus-visible{outline:2px solid var(--color-focus,#8bc7ff);outline-offset:2px}.ds-quiet:active{transform:translateY(1px)}.ds-quiet:disabled{opacity:.55;cursor:not-allowed;transform:none}@media(prefers-reduced-motion:reduce){.ds-quiet{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Textaktion",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Zusatzaktionen wie das erneute Ziehen von Startwerten treten optisch zurück.",
+      "html": "<button type=\"button\" class=\"ds-text\">Neu ziehen</button>",
+      "css": ".ds-text{position:relative;min-height:36px;padding:0;border:1px solid transparent;border-radius:var(--radius-pill,8px);background:var(--color-paper,#000);color:var(--color-muted,#b0b0b0);font:600 var(--text-sm,1rem)/1.15 var(--font-display,'Hanken Grotesk Variable',system-ui,sans-serif);cursor:pointer;text-underline-offset:.16em;transition:var(--dur-micro,140ms) var(--ease-out,cubic-bezier(.16,1,.3,1))}.ds-text:before{content:'';position:absolute;inset:-4px 0}.ds-text:hover{color:var(--color-ink,#fff);text-decoration:underline}.ds-text:focus-visible{outline:2px solid var(--color-focus,#8bc7ff);outline-offset:2px}.ds-text:active{transform:translateY(1px)}.ds-text:disabled{opacity:.55;cursor:not-allowed;transform:none}@media(prefers-reduced-motion:reduce){.ds-text{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Punkt entfernen",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "Das Kreuz am Zeilenende entfernt den benannten Punkt.",
+      "html": "<button type=\"button\" class=\"ds-icon\" aria-label=\"P4 entfernen\" title=\"P4 entfernen\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M6 6l12 12M6 18 18 6\"/></svg></button>",
+      "css": ".ds-icon{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid transparent;border-radius:var(--radius-pill,8px);background:var(--color-paper,#000);color:var(--color-muted,#b0b0b0);cursor:pointer;transition:background-color var(--dur-micro,140ms) var(--ease-out,cubic-bezier(.16,1,.3,1)),color var(--dur-micro,140ms) var(--ease-out,cubic-bezier(.16,1,.3,1))}.ds-icon:hover{background:var(--color-paper-3,#242424);color:var(--color-error,#ff8080)}.ds-icon:focus-visible{outline:2px solid var(--color-focus,#8bc7ff);outline-offset:2px}.ds-icon:active{transform:translateY(1px)}@media(prefers-reduced-motion:reduce){.ds-icon{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Koordinate",
+      "kind": "input",
+      "refersTo": "coordinate",
+      "description": "Die Punktkennung steht links vom zentrierten Zahlenfeld.",
+      "html": "<label class=\"ds-row\">P4<input class=\"ds-coordinate\" type=\"text\" inputmode=\"decimal\" value=\"1,6\" aria-label=\"P4, x\" aria-invalid=\"false\"></label>",
+      "css": ".ds-row{display:grid;grid-template-columns:1.8rem minmax(0,1fr);align-items:center;gap:var(--space-2xs,4px);padding:var(--space-2xs,4px) 0;color:var(--color-muted,#b0b0b0);background:var(--color-paper,#000);font:550 var(--text-xs,.9375rem)/1.55 var(--font-body,'Hanken Grotesk Variable',system-ui,sans-serif);font-variant-numeric:tabular-nums}.ds-coordinate{box-sizing:border-box;width:100%;min-width:0;height:2.625rem;padding:0 .2rem;text-align:center;border:1px solid var(--color-rule-2,#686868);border-radius:var(--radius-pill,8px);background:var(--color-paper-2,#101010);color:var(--color-ink,#fff);font:550 var(--text-sm,1rem)/1.55 var(--font-outlier,'Hanken Grotesk Variable',system-ui,sans-serif);font-variant-numeric:tabular-nums;outline:2px solid transparent;outline-offset:-3px;transition:border-color var(--dur-micro,140ms) var(--ease-out,cubic-bezier(.16,1,.3,1))}.ds-coordinate:hover,.ds-coordinate:active,.ds-coordinate:focus-visible{border-color:var(--color-ink-2,#e4e4e4)}.ds-coordinate:focus-visible{outline-color:var(--color-focus,#8bc7ff)}.ds-coordinate[aria-invalid=true]{border-color:var(--color-error,#ff8080)}@media(pointer:coarse){.ds-coordinate{min-height:44px}}@media(prefers-reduced-motion:reduce){.ds-coordinate{transition-duration:.01ms}}"
+    },
+    {
+      "name": "Fortschritt",
+      "kind": "nav",
+      "refersTo": "progress",
+      "description": "Die vier Phasen zeigen abgeschlossene, aktuelle und kommende Schritte.",
+      "html": "<nav class=\"ds-progress\" aria-label=\"Fortschritt\"><ol><li><span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 12 4 4L19 6\"/></svg></span>Daten</li><li aria-current=\"step\"><span>2</span>Start</li><li><span>3</span>Rechnen</li><li><span>4</span>Ergebnis</li></ol></nav>",
+      "css": ".ds-progress{container-type:inline-size;background:var(--color-paper,#000);color:var(--color-muted,#b0b0b0);font:500 var(--text-xs,.9375rem)/1.55 var(--font-body,'Hanken Grotesk Variable',system-ui,sans-serif)}.ds-progress ol{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0;padding:0;list-style:none}.ds-progress li{display:inline-flex;align-items:center;gap:var(--space-xs,8px)}.ds-progress li+li:before{content:'';width:clamp(1rem,3vw,4rem);height:1px;background:var(--color-rule-2,#686868);margin:0 .4rem 0 .9rem}.ds-progress span{display:grid;place-items:center;box-sizing:border-box;width:1.6rem;height:1.6rem;border-radius:50%;border:1px solid var(--color-rule-2,#686868);font-size:.875rem}.ds-progress [aria-current=step]{color:var(--color-ink,#fff);font-weight:700}.ds-progress [aria-current=step] span{background:var(--color-ink,#fff);border-color:var(--color-ink,#fff);color:var(--color-paper,#000)}@container(max-width:36rem){.ds-progress li+li:before{display:none}.ds-progress li{gap:4px;font-size:.8125rem}.ds-progress span{width:1.25rem;height:1.25rem;font-size:.75rem}}"
+    },
+    {
+      "name": "Dimensionswahl",
+      "kind": "custom",
+      "refersTo": "dimensions",
+      "description": "Das inverse Segment kennzeichnet die gewählte Dimension.",
+      "html": "<div class=\"ds-dimensions\" role=\"group\" aria-label=\"Dimension\"><button type=\"button\" aria-pressed=\"true\">1D</button><button type=\"button\" aria-pressed=\"false\">2D</button><button type=\"button\" aria-pressed=\"false\">3D</button><button type=\"button\" aria-pressed=\"false\">4D</button><button type=\"button\" aria-pressed=\"false\">5D</button></div>",
+      "css": ".ds-dimensions{display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--color-rule,#303030);border-radius:10px;background:var(--color-paper-2,#101010)}.ds-dimensions button{flex:1;min-height:2.125rem;min-width:2.4rem;border:0;border-radius:6px;color:var(--color-muted,#b0b0b0);background:transparent;font:600 var(--text-xs,.9375rem)/1.55 var(--font-body,'Hanken Grotesk Variable',system-ui,sans-serif);cursor:pointer}.ds-dimensions button:hover,.ds-dimensions button:active{color:var(--color-ink,#fff);background:var(--color-paper-3,#242424)}.ds-dimensions button[aria-pressed=true]{color:var(--color-paper,#000);background:var(--color-ink,#fff)}.ds-dimensions button:focus-visible{outline:2px solid var(--color-focus,#8bc7ff);outline-offset:2px}@media(pointer:coarse){.ds-dimensions button{min-height:2.5rem}}"
+    },
+    {
+      "name": "Punktmarke",
+      "kind": "chip",
+      "refersTo": "point-chip",
+      "description": "Ein farbiger Punkt und die Punktkennung zeigen die Mitglieder von C1.",
+      "html": "<div class=\"ds-members\"><span title=\"P1 (1)\">P1</span><span title=\"P4 (1,6)\">P4</span><span title=\"P5 (2,4)\">P5</span><span title=\"P6 (3,1)\">P6</span></div>",
+      "css": ".ds-members{display:flex;flex-wrap:wrap;gap:var(--space-2xs,4px);background:var(--color-paper,#000);color:var(--color-ink,#fff);font:400 var(--text-xs,.9375rem)/1.4 var(--font-outlier,'Hanken Grotesk Variable',system-ui,sans-serif);font-variant-numeric:tabular-nums}.ds-members span{display:inline-flex;align-items:center;gap:var(--space-3xs,2px);padding:var(--space-3xs,2px) var(--space-xs,8px);border:1px solid color-mix(in oklab,var(--cluster-1,#77bdff) 45%,var(--color-rule,#303030));border-radius:var(--radius-pill,8px);background:color-mix(in oklab,var(--cluster-1,#77bdff) 7%,var(--color-sheet,#000))}.ds-members span:before{content:'';width:6px;height:6px;border-radius:50%;background:var(--cluster-1,#77bdff)}"
+    },
+    {
+      "name": "Zahlenstrahl",
+      "kind": "custom",
+      "refersTo": "plot",
+      "description": "Ausschnitt einer Zuordnung mit zwei Punkten über der Achse und C1 darunter.",
+      "html": "<svg class=\"ds-plot\" viewBox=\"0 0 320 210\" role=\"img\" aria-label=\"P1 bei 1 und P4 bei 1,6 gehören zu C1 bei 1.\"><defs><pattern id=\"ds-grid\" width=\"22\" height=\"22\" patternUnits=\"userSpaceOnUse\"><circle cx=\"11\" cy=\"11\" r=\".9\" opacity=\".55\"/></pattern></defs><rect width=\"320\" height=\"210\" fill=\"url(#ds-grid)\"/><rect x=\"20\" y=\"12\" width=\"268\" height=\"186\" fill=\"currentColor\" fill-opacity=\".12\"/><text x=\"154\" y=\"30\">C1</text><g class=\"ds-axis\"><path d=\"M20 102H300M20 97v11m89-11v11m89-11v11m89-11v11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"m300 98 8 4-8 4Z\"/><text x=\"20\" y=\"130\">0</text><text x=\"109\" y=\"130\">1</text><text x=\"198\" y=\"130\">2</text><text x=\"287\" y=\"130\">3</text></g><path d=\"M109 12V153\" stroke=\"currentColor\" stroke-dasharray=\"4 4\" opacity=\".55\"/><path d=\"M109 74v28m53.4-28v28\" stroke=\"currentColor\" stroke-width=\"1.5\" opacity=\".55\"/><circle cx=\"109\" cy=\"68\" r=\"6\"/><circle cx=\"162.4\" cy=\"68\" r=\"6\"/><text x=\"109\" y=\"52\">P1</text><text x=\"162.4\" y=\"52\">P4</text><path class=\"ds-diamond\" d=\"M109 153l10 10-10 10-10-10Z\"/><circle cx=\"109\" cy=\"163\" r=\"2.2\"/><text x=\"109\" y=\"185\">C1</text></svg>",
+      "css": ".ds-plot{box-sizing:border-box;display:block;width:100%;overflow:hidden;border:1px solid var(--color-rule,#303030);border-radius:12px;background:var(--color-paper,#000);color:var(--cluster-1,#77bdff);fill:currentColor;font:650 var(--text-sm,1rem)/1.55 var(--font-outlier,'Hanken Grotesk Variable',system-ui,sans-serif);font-variant-numeric:tabular-nums;text-anchor:middle}.ds-plot pattern circle{fill:var(--color-rule-2,#686868)}.ds-plot text{paint-order:stroke;stroke:var(--color-sheet,#000);stroke-width:3px;stroke-linejoin:round}.ds-plot .ds-axis{color:var(--color-muted,#b0b0b0);fill:currentColor;font-size:14px;font-weight:400}.ds-plot .ds-diamond{stroke:currentColor;stroke-width:2;fill:var(--color-sheet,#000)}"
+    },
+    {
+      "name": "Zuordnung je Punkt",
+      "kind": "card",
+      "refersTo": "assignment-card",
+      "description": "Auf schmalen Bildschirmen stehen die Abstände eines Punkts untereinander.",
+      "html": "<article class=\"ds-assignment\"><header>P4 <span>(1,6)</span></header><div class=\"ds-chosen\"><span>C1</span><span>(1,6 − 1)²<strong>= 0,36</strong></span></div><div class=\"ds-other\"><span>C2</span><span>(1,6 − 7)²<strong>= 29,16</strong></span></div><footer>→ C1</footer></article>",
+      "css": ".ds-assignment{border-top:1px solid var(--color-rule-2,#686868);padding-top:var(--space-xs,8px);background:var(--color-sheet,#000);color:var(--color-ink,#fff);font:400 var(--text-xs,.9375rem)/1.55 var(--font-body,'Hanken Grotesk Variable',system-ui,sans-serif);font-variant-numeric:tabular-nums}.ds-assignment header{font-size:var(--text-sm,1rem);font-weight:500;margin-bottom:var(--space-2xs,4px)}.ds-assignment header span{font-size:var(--text-xs,.9375rem);color:var(--color-muted,#b0b0b0)}.ds-assignment div{display:grid;grid-template-columns:3rem minmax(0,1fr);column-gap:var(--space-xs,8px);padding:var(--space-xs,8px);border-top:1px solid var(--color-rule,#303030);color:var(--color-ink-2,#e4e4e4)}.ds-assignment .ds-chosen{background:color-mix(in srgb,var(--cluster-1,#77bdff) 16%,var(--color-sheet,#000));outline:2px solid var(--cluster-1,#77bdff);outline-offset:-2px}.ds-assignment strong{display:block;color:var(--color-ink,#fff);font-weight:650}.ds-assignment div span:first-child{color:var(--color-muted,#b0b0b0)}.ds-assignment div span:first-child:before,.ds-assignment footer:before{content:'';display:inline-block;width:7px;height:7px;margin-right:var(--space-2xs,4px);border-radius:1px;background:var(--cluster-1,#77bdff)}.ds-assignment .ds-other span:first-child:before{background:var(--cluster-2,#ffad63)}.ds-assignment footer{margin-top:var(--space-2xs,4px);padding-top:var(--space-2xs,4px);border-top:1px solid var(--color-rule,#303030);font-weight:500}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Die Rechentafel",
+    "overview": "Auf der Rechentafel lässt sich ein Punkt von der Eingabe über die Achse bis zur Rechnung verfolgen. Kurze Kennungen wie P4 und C1 verbinden die drei Ansichten.\n\nDie Werkzeuge stehen kompakt am Rand. Sobald die erste Zuordnung vorliegt, wird das Diagramm flacher. Direkt darunter steht die Rechnung, die erklärt, warum ein Punkt zu seinem Cluster gehört.",
+    "keyCharacteristics": [
+      "Schwarz und Weiß für die Bedienung",
+      "Kreise für Punkte, Rauten für aktuelle Mittelpunkte",
+      "Diagramm und Rechnung auf einer gemeinsamen Fläche"
+    ],
+    "rules": [
+      {
+        "name": "The C1 Rule",
+        "body": "Ein Cluster behält seine Nummer und denselben Farbplatz in Diagramm, Tabelle und Mittelwertrechnung. Nach zwölf Plätzen beginnt die Farbfolge von vorn.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do: Zeige beim Bearbeiten einer Koordinate den zugehörigen Punkt mit einem 2 px starken Fokusring.",
+      "Do: Stelle die Formel direkt vor die zugehörige Tabelle oder Mittelwertrechnung."
+    ],
+    "donts": [
+      "Don't: Verwende die zwölf Clusterfarben nicht als alleinige Kennzeichnung der Zuordnung.",
+      "Don't: Verkleinere lange Formeln nicht, um sie in die verfügbare Breite zu zwingen."
+    ]
+  }
+}

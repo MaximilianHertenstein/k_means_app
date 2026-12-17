@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  assignPoints, computeUpdate, formatInputNumber, formatNumber, isRounded,
+  assignPoints, computeUpdate, formatInputNumber, formatNumber, isDistanceRounded, isRounded,
   parseNumber, randomCentersBetween,
 } from '../src/lib/kmeans.ts';
 
@@ -24,6 +24,14 @@ test('Kleine Abstände und Verschiebungen sind kein Gleichstand und keine Konver
   assert.equal(update.converged, false);
   assert.deepEqual(update.newCenters, [[5e-11], [3e-10]]);
   assert.equal(computeUpdate(points, update.newCenters, result.assignments).converged, true);
+});
+
+test('Nur echte Anzeigerundung führt bei quadrierten Abständen zu ≈', () => {
+  const result = assignPoints([[7.4], [7.1234]], [[7]]);
+  const [exact, rounded] = result.rows.map(row => row.cells[0]);
+  assert.equal(formatNumber(exact.value), '0,16');
+  assert.equal(isDistanceRounded(exact.value, exact.terms), false);
+  assert.equal(isDistanceRounded(rounded.value, rounded.terms), true);
 });
 
 test('Mehrdimensionale Zuordnung und Mittelwerte bei einem leeren Cluster', () => {

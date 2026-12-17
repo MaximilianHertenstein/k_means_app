@@ -30,7 +30,7 @@
     overflow-y: hidden;
     vertical-align: middle;
     padding-block: var(--space-3xs);
-    font-size: 1.0625rem;
+    font-size: 1.125rem;
     line-height: 1.25;
     color: var(--color-ink);
   }
@@ -40,7 +40,7 @@
   }
 
   .math-formula--large {
-    font-size: 1.25rem;
+    font-size: 1.375rem;
   }
 
   .math-formula :global(.katex) {

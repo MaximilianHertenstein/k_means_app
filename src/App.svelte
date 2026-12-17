@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import {
     MAX_ITERATIONS,
     assignPoints,
     axisLabel,
     cloneCenters,
-    clusterMembers,
     computeUpdate,
     countChangedAssignments,
     formatCoord,
@@ -45,6 +44,7 @@
     initIndices: number[] | null;
     steps: number;
     showRegions: boolean;
+    showValues?: boolean;
   }
 
   const STORAGE_KEY = 'k-means-werkstatt:v1';
@@ -115,7 +115,7 @@
   let setupAttempted = $state(false);
   let setupError = $state('');
   let setupErrorField = $state<{ row: number; dimensionIndex: number } | null>(null);
-  let setupErrorTarget = $state<'points' | 'k' | null>(null);
+  let setupErrorTarget = $state<'points' | 'k' | 'paste' | null>(null);
   let setupUndo = $state<SetupUndo | null>(null);
   let setupUndoTimer: ReturnType<typeof setTimeout> | undefined;
   let pasteText = $state('');
@@ -134,7 +134,26 @@
   let history = $state.raw<IterationRecord[]>([]);
 
   let showRegions = $state(true);
-  let hydrated = $state(false);
+  let showValues = $state(true);
+  let focusedPoint = $state<number | null>(null);
+  let light = $state(document.documentElement.dataset.theme === 'light');
+
+  function setTheme(useLight: boolean) {
+    light = useLight;
+    const theme = light ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('k-means-werkstatt:theme', theme);
+    } catch {
+      // The selected theme still works for the current page.
+    }
+  }
+
+  function adjustK(delta: number) {
+    kDraft = String(Math.max(1, Math.min(pointsDraft.length, Number.isInteger(k) ? k + delta : 1)));
+    clearSetupError();
+  }
+
   let helpDialog = $state<HTMLDialogElement | null>(null);
 
   const latest = $derived(history.length > 0 ? history[history.length - 1] : null);
@@ -143,15 +162,6 @@
   const converged = $derived(latest?.update.converged ?? false);
   const limitReached = $derived(!converged && history.length >= MAX_ITERATIONS);
   const currentStep = $derived(stage === 'setup' ? 1 : stage === 'init' ? 2 : stage === 'run' ? 3 : 4);
-  const initInfo = $derived<InitInfo | null>(
-    stage === 'setup'
-      ? null
-      : {
-          method: initMethod,
-          indices: initIndices,
-          centers: stage === 'init' ? centers : startCenters,
-        },
-  );
   const ghostCenters = $derived.by(() => {
     if (stage === 'run' && pending === null && latest && !latest.update.converged) {
       return latest.update.centersBefore;
@@ -180,8 +190,6 @@
   const plotAssignments = $derived(stage === 'run' || stage === 'done' ? assignments : null);
   const plotEditable = $derived(stage === 'init');
   const showConnections = $derived(stage === 'run' && pending !== null);
-  const plotMembers = $derived(clusterMembers(plotAssignments, plotCenters.length));
-  const memberCounts = $derived(plotMembers.map((members) => members.length));
   const chartTitle = $derived(
     dimension === 1 ? 'Zahlenstrahl' : dimension === 2 ? 'Streudiagramm' : 'Daten und Mittelpunkte',
   );
@@ -193,9 +201,6 @@
   });
   const canGoBack = $derived(stage === 'init' || pending !== null || latest !== null);
   const backLabel = $derived(stage === 'init' ? 'Zurück zu den Daten' : 'Schritt zurück');
-  const dockAlert = $derived(
-    stage === 'setup' ? setupError : stage === 'init' ? centerError : '',
-  );
 
   function dimensionLabel(value: number): string {
     if (value === 1) return '1D · Zahlenstrahl';
@@ -333,6 +338,7 @@
     pointsDraft = data.pointsDraft;
     kDraft = data.kDraft;
     showRegions = data.showRegions !== false;
+    showValues = data.showValues !== false;
     if (!['init', 'run', 'done'].includes(data.stage) || draftHasInvalid || !validK) return;
 
     // Rebuild calculations from the original centers, including older v1 saves.
@@ -375,21 +381,19 @@
     }
   }
 
-  onMount(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) restorePersistedState(stored);
-    } catch {
-      // localStorage can be unavailable in private modes; the app still works.
-    }
-    hydrated = true;
-    return () => {
-      if (setupUndoTimer) clearTimeout(setupUndoTimer);
-    };
+  // Restore before the first render so the plot never mixes example rows with saved coordinates.
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored) restorePersistedState(stored);
+  } catch {
+    // localStorage can be unavailable in private modes; the app still works.
+  }
+
+  onDestroy(() => {
+    if (setupUndoTimer) clearTimeout(setupUndoTimer);
   });
 
   $effect(() => {
-    if (!hydrated) return;
     const state: PersistedState = {
       version: 2,
       dimension,
@@ -402,6 +406,7 @@
       initIndices,
       steps: history.length * 2 + Number(pending !== null),
       showRegions,
+      showValues,
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -416,16 +421,13 @@
     centerErrorIndex = null;
   }
 
-  function changeDimension(next: number, select: HTMLSelectElement) {
+  function changeDimension(next: number) {
     if (stage !== 'setup' || next === dimension) return;
     if (next < dimension && pointsDraft.some((row) => row.slice(next).some((value) => value.trim() !== ''))) {
       const proceed = window.confirm(
         `Auf ${next}D wechseln? Die zusätzlichen Koordinaten gehen verloren.`,
       );
-      if (!proceed) {
-        select.value = String(dimension);
-        return;
-      }
+      if (!proceed) return;
     }
     rememberSetupUndo('Dimension geändert');
     dimension = next;
@@ -464,7 +466,7 @@
     const lines = pasteText
       .split(/\r?\n/)
       .filter((line) => line.trim());
-    setupErrorTarget = 'points';
+    setupErrorTarget = 'paste';
     setupErrorField = null;
     if (lines.length === 0) {
       setupError = 'Der Einfügebereich ist leer.';
@@ -654,41 +656,62 @@
 
 <svelte:window onkeydown={handleShortcut} />
 
+{#snippet icon(path: string, size = 20)}
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d={path} />
+  </svg>
+{/snippet}
+
 <div class="app-shell">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <a class="brand-link" href="./" aria-label="Zum Start der K-Means-Werkstatt" onclick={goToStart}>
+          <svg width="34" height="34" viewBox="3 3 34 34" fill="currentColor" aria-hidden="true">
+            <circle cx="10" cy="12" r="3"/><circle cx="20" cy="7" r="3"/><circle cx="30" cy="12" r="3"/>
+            <circle cx="10" cy="28" r="3"/><circle cx="20" cy="33" r="3"/><circle cx="30" cy="28" r="3"/>
+            <path d="M20 13 27 20 20 27 13 20Z"/>
+          </svg>
           <h1>K-Means-Werkstatt</h1>
-          <p class="brand-sub">Daten, Startwerte und jede Iteration nachvollziehen.</p>
         </a>
       </div>
 
       <nav class="phase-nav" aria-label="Fortschritt">
         <ol>
-          <li class:active={currentStep === 1} aria-current={currentStep === 1 ? 'step' : undefined}>
-            <span class="phase-number">1</span> Daten
-          </li>
-          <li class:active={currentStep === 2} aria-current={currentStep === 2 ? 'step' : undefined}>
-            <span class="phase-number">2</span> Start
-          </li>
-          <li class:active={currentStep === 3} aria-current={currentStep === 3 ? 'step' : undefined}>
-            <span class="phase-number">3</span> Rechnen
-          </li>
-          <li class:active={currentStep === 4} aria-current={currentStep === 4 ? 'step' : undefined}>
-            <span class="phase-number">4</span> Ergebnis
-          </li>
+          {#each ['Daten', 'Start', 'Rechnen', 'Ergebnis'] as phase, index}
+            <li class:active={currentStep === index + 1} aria-current={currentStep === index + 1 ? 'step' : undefined}>
+              <span class="phase-number">
+                {#if currentStep > index + 1}
+                  {@render icon('m5 12 4 4L19 6', 16)}
+                {:else}
+                  {index + 1}
+                {/if}
+              </span>
+              {phase}
+            </li>
+          {/each}
         </ol>
       </nav>
 
-      <button class="help-trigger" type="button" onclick={openHelp} aria-haspopup="dialog">Hilfe</button>
-      {#if stage === 'run' || stage === 'done'}
-        <button class="btn btn--topbar" type="button" onclick={requestEditData}>Daten bearbeiten</button>
-      {/if}
+      <div class="utilities">
+        <button class="help-trigger" type="button" onclick={openHelp} aria-label="Hilfe" aria-haspopup="dialog">
+          {@render icon('M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9.3 9a2.8 2.8 0 1 1 4.3 2.4c-1.3.8-1.6 1.1-1.6 2.1M12 17h.01')}
+          <span>Hilfe</span>
+        </button>
+        <div class="theme-switch" role="group" aria-label="Farbschema">
+          <button type="button" aria-label="Dunkler Modus" title="Dunkler Modus" aria-pressed={!light} onclick={() => setTheme(false)}>
+            {@render icon('M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z')}
+          </button>
+          <button type="button" aria-label="Heller Modus" title="Heller Modus für den Beamer" aria-pressed={light} onclick={() => setTheme(true)}>
+            {@render icon('M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5')}
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
-  <main class="workspace">
+  <main class="workspace" class:calculating={pending !== null || latest !== null}>
     <aside class="rail" aria-label="Eingaben und nächste Schritte">
       <div class="rail-body">
       {#if stage === 'setup'}
@@ -698,17 +721,12 @@
             <span class="section-count">{pointsDraft.length}</span>
           </div>
 
-          <label class="field-label" for="dimension">Dimension</label>
-          <select
-            id="dimension"
-            class="select"
-            value={dimension}
-            onchange={(event) => changeDimension(Number(event.currentTarget.value), event.currentTarget)}
-          >
+          <div class="dimensions" role="group" aria-label="Dimension">
             {#each DIMENSIONS as value}
-              <option value={value}>{dimensionLabel(value)}</option>
+              <button type="button" title={dimensionLabel(value)} aria-pressed={dimension === value}
+                onclick={() => changeDimension(value)}>{value}D</button>
             {/each}
-          </select>
+          </div>
 
           {#if dimension > 1}
             <div class="points-head" style={`--dims: ${dimension}`}>
@@ -732,6 +750,8 @@
                     autocomplete="off"
                     spellcheck="false"
                     bind:value={pointsDraft[rowIndex][dimensionIndex]}
+                    onfocus={() => focusedPoint = rowIndex}
+                    onblur={() => focusedPoint = null}
                     oninput={clearSetupError}
                     aria-label={`P${rowIndex + 1}, ${dimension === 1 ? 'x' : axisLabel(dimensionIndex)}`}
                     aria-invalid={setupAttempted && parseNumber(value) === null}
@@ -745,7 +765,7 @@
                   title={`P${rowIndex + 1} entfernen`}
                   onclick={() => removePoint(rowIndex)}
                 >
-                  ×
+                  {@render icon('M6 6l12 12M6 18 18 6', 17)}
                 </button>
               </div>
               {#if setupErrorTarget === 'points' && setupErrorField?.row === rowIndex}
@@ -754,7 +774,7 @@
             {/each}
           </div>
 
-          {#if pointsDraft.length === 0}
+          {#if pointsDraft.length === 0 && setupErrorTarget !== 'points'}
             <p class="empty-note">Noch keine Punkte.</p>
           {/if}
 
@@ -763,7 +783,9 @@
           {/if}
 
           <div class="inline-actions">
-            <button class="btn btn--text" type="button" onclick={addPoint}>Punkt hinzufügen</button>
+            <button class="btn btn--quiet" type="button" onclick={addPoint}>
+              {@render icon('M12 5v14M5 12h14', 18)} Punkt hinzufügen
+            </button>
             <button class="btn btn--text" type="button" onclick={loadExample}>Beispieldaten</button>
           </div>
 
@@ -776,9 +798,17 @@
         </section>
 
         <section class="rail-section">
-          <h2>Clusterzahl k</h2>
           <div class="k-row">
-            <label class="field-label" for="k-value">k</label>
+            <div>
+              <label for="k-value">Clusterzahl k</label>
+              {#if pointsDraft.length > 0}
+                <span class="k-range">{pointsDraft.length === 1 ? 'nur 1' : `1 bis ${pointsDraft.length}`}</span>
+              {/if}
+            </div>
+            <div class="stepper">
+            <button type="button" aria-label="k verringern" disabled={!pointsDraft.length || (validK && k === 1)} onclick={() => adjustK(-1)}>
+              {@render icon('M5 12h14', 18)}
+            </button>
             <input
               id="k-value"
               class="text-input k-input"
@@ -790,15 +820,20 @@
               aria-invalid={setupAttempted && !validK}
               aria-describedby={setupErrorTarget === 'k' ? 'setup-error' : undefined}
             />
-            {#if pointsDraft.length > 0}
-              <span class="k-range">{pointsDraft.length === 1 ? 'nur 1' : `1 bis ${pointsDraft.length}`}</span>
-            {/if}
+            <button type="button" aria-label="k erhöhen" disabled={!pointsDraft.length || (validK && k === pointsDraft.length)} onclick={() => adjustK(1)}>
+              {@render icon('M12 5v14M5 12h14', 18)}
+            </button>
+            </div>
           </div>
           {#if setupErrorTarget === 'k'}
             <p class="field-error" id="setup-error" role="alert">{setupError}</p>
           {/if}
           <details class="paste-panel">
-            <summary>Punkte aus Text einfügen</summary>
+            <summary>
+              {@render icon('M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h4', 18)}
+              Punkte aus Text einfügen
+              {@render icon('m6 9 6 6 6-6', 18)}
+            </summary>
             <label class="field-label" for="paste-points">
               Ein Punkt pro Zeile.{#if dimension > 1} Trenne die Koordinaten mit Semikolon, Tab oder Leerzeichen.{/if}
             </label>
@@ -806,9 +841,15 @@
               id="paste-points"
               class="paste-area"
               bind:value={pasteText}
+              oninput={clearSetupError}
+              aria-invalid={setupErrorTarget === 'paste'}
+              aria-describedby={setupErrorTarget === 'paste' ? 'setup-error' : undefined}
               rows="3"
               placeholder={exampleDrafts(dimension).slice(0, 3).map((row) => row.join('; ')).join('\n')}
             ></textarea>
+            {#if setupErrorTarget === 'paste'}
+              <p class="field-error" id="setup-error" role="alert">{setupError}</p>
+            {/if}
             <button class="btn btn--quiet" type="button" onclick={applyPaste}>Punkte ersetzen</button>
           </details>
         </section>
@@ -895,37 +936,37 @@
           </section>
 
           <div class="rail-actions">
-            <button class="btn btn--text btn--block" type="button" onclick={requestRestartInitialization}>
+            <button class="btn btn--text" type="button" onclick={requestRestartInitialization}>
               Startwerte zurücksetzen
             </button>
           </div>
         {:else if stage === 'run' || stage === 'done'}
-          <section class="rail-section">
-            <div class="iteration-status">
+          <section class="rail-section run-controls">
+            <div class="iteration-status" role="status">
               {#if stage === 'done'}
-                <span class="status-label">Abgeschlossen nach</span>
-                <strong class="status-number">{history.length}</strong>
-                <span class="status-of">{history.length === 1 ? 'Iteration' : 'Iterationen'}</span>
-              {:else if pending}
-                <span class="status-label">Aktuelle Iteration:</span>
-                <strong class="status-number">{pending.iteration}</strong>
-                <span class="status-of">Zuordnung berechnet</span>
+                <h2>{converged ? 'Konvergenz erreicht' : 'Iterationsgrenze erreicht'}</h2>
+                <p>Nach {history.length} {history.length === 1 ? 'Iteration' : 'Iterationen'}</p>
               {:else}
-                <span class="status-label">Aktuelle Iteration:</span>
-                <strong class="status-number">{iteration}</strong>
+                <h2>Iteration {iteration}</h2>
+                <span class="visually-hidden">{pending ? 'Zuordnung berechnet' : 'Punkte zuordnen'}</span>
               {/if}
             </div>
 
             {#if stage === 'run'}
               <ol class="step-track">
                 <li class:done={pending !== null} class:active={pending === null}>
-                  <span class="step-marker">1</span> Punkte zuordnen
+                  <span class="step-marker">
+                    {#if pending}{@render icon('m5 12 4 4L19 6', 17)}{:else}1{/if}
+                  </span> Punkte zuordnen
                 </li>
                 <li class:active={pending !== null}>
                   <span class="step-marker">2</span> Mittelpunkte berechnen
                 </li>
               </ol>
             {/if}
+            <button class="btn btn--text" type="button" onclick={requestEditData}>
+              {@render icon('M4 20l4-1L20 7l-3-3L5 16Zm10-13 3 3', 18)} Daten bearbeiten
+            </button>
           </section>
         {/if}
       {/if}
@@ -933,14 +974,10 @@
 
       <div class="action-dock" role="region" aria-label="Nächster Schritt">
         <div class="action-dock-inner">
-          {#if dockAlert}
-            <div class="action-dock-copy">
-              <strong class="dock-alert">{dockAlert}</strong>
-            </div>
-          {/if}
           <div class="action-dock-controls">
             {#if canGoBack}
               <button class="btn btn--quiet action-dock-back" type="button" onclick={backAction}>
+                {@render icon('M20 12H4m7-7-7 7 7 7', 18)}
                 {backLabel}
               </button>
             {/if}
@@ -953,6 +990,7 @@
               title="Alt+Enter"
             >
               {primaryLabel}
+              {@render icon('M4 12h16m-7-7 7 7-7 7')}
             </button>
           </div>
         </div>
@@ -968,12 +1006,20 @@
               <p class="panel-sub">Ziehe die Rauten oder gib die Koordinaten ein.</p>
             {/if}
           </div>
-          {#if dimension <= 2 && plotCenters.length > 0}
-            <label class="check-control">
-              <input type="checkbox" bind:checked={showRegions} />
-              Cluster-Regionen
-            </label>
-          {/if}
+          <div class="plot-options">
+            {#if dimension === 1 && points.length > 0 && points.length <= 18}
+              <label class="check-control">
+                <input type="checkbox" role="switch" bind:checked={showValues} />
+                Werte anzeigen
+              </label>
+            {/if}
+            {#if dimension <= 2 && plotCenters.length > 0}
+                <label class="check-control">
+                  <input type="checkbox" role="switch" bind:checked={showRegions} />
+                  Cluster-Regionen
+                </label>
+            {/if}
+          </div>
         </header>
 
         {#if staleAssignments && latest}
@@ -992,6 +1038,9 @@
             <Plot
               dimension={dimension}
               {points}
+              {showValues}
+              focusedPoint={stage === 'setup' ? focusedPoint : null}
+              condensed={pending !== null || latest !== null}
               centers={plotCenters}
               regionCenters={regionCenters}
               assignments={plotAssignments}
@@ -1004,34 +1053,6 @@
             />
           </div>
 
-          {#if plotCenters.length > 0}
-            <div class="cluster-legend" aria-label="Clusterübersicht">
-              {#each plotCenters as center, centerIndex (centerIndex)}
-                <div class="legend-item" style={`--cluster: ${clusterColor(centerIndex)}`}>
-                  <span class="legend-swatch" aria-hidden="true"></span>
-                  <span class="legend-name">C{centerIndex + 1}</span>
-                  <span class="legend-coord">{formatCoord(center)}</span>
-                  <span class="legend-count">
-                    {plotAssignments ? `${memberCounts[centerIndex]} ${memberCounts[centerIndex] === 1 ? 'Punkt' : 'Punkte'}` : 'Startwert'}
-                  </span>
-                  {#if plotAssignments}
-                    <span class="legend-members">
-                      <span class="legend-members-label">
-                        {staleAssignments ? `Punkte (Iteration ${latest?.number}):` : 'Punkte:'}
-                      </span>
-                      {#if plotMembers[centerIndex].length === 0}
-                        keine
-                      {:else}
-                        {#each plotMembers[centerIndex] as pointIndex, memberIndex}
-                          <span class="legend-point">P{pointIndex + 1}</span>{#if memberIndex < plotMembers[centerIndex].length - 1}<span class="legend-separator">,&#160;</span>{/if}
-                        {/each}
-                      {/if}
-                    </span>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
         {:else}
           <div class="vector-view">
             <div class="vector-columns">
@@ -1061,11 +1082,11 @@
         {/if}
       </section>
 
-      {#if stage !== 'setup'}
+      {#if stage === 'run' || stage === 'done'}
         <Protocol
           {stage}
           {points}
-          init={initInfo}
+          init={{ method: initMethod, indices: initIndices, centers: startCenters }}
           {pending}
           {history}
           {converged}
@@ -1078,7 +1099,9 @@
   <dialog bind:this={helpDialog} class="help-dialog" aria-labelledby="help-title">
     <div class="help-head">
       <h2 id="help-title">Kurze Begriffshilfe</h2>
-      <button class="icon-btn" type="button" aria-label="Hilfe schließen" onclick={closeHelp}>×</button>
+      <button class="icon-btn" type="button" aria-label="Hilfe schließen" onclick={closeHelp}>
+        {@render icon('M6 6l12 12M6 18 18 6')}
+      </button>
     </div>
     <dl class="help-list">
       <dt>K-Means</dt>
@@ -1102,167 +1125,184 @@
 
 <style>
   .app-shell {
+    --bar-height: 4.5rem;
+    --rail-width: clamp(22rem, 28vw, 27rem);
+    --rail-inset: clamp(1.25rem, 2vw, 2rem);
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
   }
 
   .topbar {
-    background: var(--color-ink);
-    color: var(--color-sheet);
-    border-bottom: var(--rule-bar) solid var(--color-accent);
+    border-bottom: 1px solid var(--color-rule);
+    background: var(--color-paper);
   }
 
   .topbar-inner {
-    width: 100%;
-    max-width: var(--container);
-    margin-inline: auto;
-    padding: var(--space-sm) var(--gutter);
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    gap: var(--space-sm) var(--space-lg);
-    min-height: 76px;
+    gap: var(--space-md);
+    min-height: var(--bar-height);
+    padding: var(--space-xs) var(--rail-inset);
   }
 
   .brand {
-    flex: 1 1 15rem;
     min-width: 0;
   }
 
   .brand-link {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: fit-content;
     color: inherit;
     text-decoration: none;
   }
 
-  .brand-link h1 {
-    display: inline-block;
-  }
-
-  .brand-link:hover h1 {
-    text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.14em;
-  }
-
-  .brand-link:focus-visible {
-    outline: 2px solid var(--color-sheet);
-    outline-offset: var(--space-2xs);
-  }
-
-  h1 {
-    max-width: none;
-    font-size: var(--text-display-s);
-    line-height: 1.05;
-    color: var(--color-sheet);
-    letter-spacing: -0.025em;
-  }
-
-  .brand-sub {
-    margin-top: var(--space-3xs);
-    color: color-mix(in oklab, var(--color-sheet) 72%, transparent);
-    font-size: var(--text-xs);
-    max-width: 48ch;
+  .brand-link:hover {
+    opacity: 0.8;
   }
 
   .phase-nav ol {
     display: flex;
     align-items: center;
-    gap: var(--space-md);
     margin: 0;
     padding: 0;
     list-style: none;
     font-size: var(--text-xs);
-    color: color-mix(in oklab, var(--color-sheet) 78%, transparent);
+    color: var(--color-muted);
+    font-weight: 500;
     white-space: nowrap;
   }
 
   .phase-nav li {
     display: inline-flex;
-    align-items: baseline;
-    gap: var(--space-2xs);
-    padding-bottom: var(--space-3xs);
-    border-bottom: var(--rule-bar) solid transparent;
+    align-items: center;
+    gap: var(--space-xs);
+  }
+
+  .phase-nav li + li::before {
+    content: "";
+    height: 1px;
+    width: clamp(1rem, 3vw, 4rem);
+    background: var(--color-rule-2);
+    margin: 0 0.4rem 0 0.9rem;
   }
 
   .phase-nav li.active {
-    color: var(--color-sheet);
-    border-bottom-color: var(--color-accent);
+    color: var(--color-ink);
+    font-weight: 700;
   }
 
   .phase-number {
-    font-family: var(--font-outlier);
-    font-size: 12px;
-    color: color-mix(in oklab, var(--color-sheet) 70%, transparent);
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    font-size: 0.875rem;
+    border-radius: 50%;
+    border: 1px solid var(--color-rule-2);
   }
 
   .phase-nav li.active .phase-number {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
     color: var(--color-sheet);
   }
 
-  .help-trigger {
-    min-height: 32px;
-    padding: 0 var(--space-2xs);
+  .utilities, .help-trigger, .theme-switch, .dimensions, .stepper {
+    display: flex;
+    align-items: center;
+  }
+
+  .utilities {
+    justify-self: end;
+    gap: var(--space-md);
+  }
+
+  .theme-switch, .dimensions, .stepper {
+    border: 1px solid var(--color-rule);
+    border-radius: 10px;
+    background: var(--color-paper-2);
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .dimensions {
+    margin-bottom: var(--space-md);
+  }
+
+  .utilities button, .dimensions button, .stepper button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 2.125rem;
+    min-width: 2.4rem;
     border: 0;
+    border-radius: 6px;
+    color: var(--color-muted);
     background: transparent;
-    color: color-mix(in oklab, var(--color-sheet) 72%, transparent);
-    font-family: var(--font-body);
-    font-size: var(--text-sm);
-    text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-underline-offset: 0.16em;
+    font-size: var(--text-xs);
+    font-weight: 600;
     cursor: pointer;
   }
 
-  .help-trigger:hover {
-    color: var(--color-sheet);
-    text-decoration-thickness: 2px;
+  .dimensions button {
+    flex: 1;
   }
 
-  .help-trigger:focus-visible {
-    outline: 2px solid var(--color-sheet);
-    outline-offset: 2px;
+  .utilities button:hover, .dimensions button:hover, .stepper button:enabled:hover {
+    color: var(--color-ink);
+    background: var(--color-paper-3);
+  }
+
+  .theme-switch button[aria-pressed="true"], .dimensions button[aria-pressed="true"] {
+    color: var(--color-paper);
+    background: var(--color-ink);
   }
 
   .workspace {
     width: 100%;
-    max-width: var(--container);
-    margin-inline: auto;
-    padding: var(--space-lg) var(--gutter) var(--space-2xl);
+    flex: 1;
     display: grid;
-    grid-template-columns: 21rem minmax(0, 1fr);
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
     align-items: start;
-    gap: var(--gap-columns);
+    position: relative;
+  }
+
+  .workspace::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 calc(var(--rail-width) - 1px);
+    border-left: 1px solid var(--color-rule);
   }
 
   .rail {
     position: sticky;
-    top: var(--space-md);
+    top: 0;
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - var(--space-xl));
-    overflow: hidden;
-    background: var(--color-paper-2);
-    border-top: var(--rule-bar) solid var(--color-rule-2);
+    max-height: calc(100dvh - var(--bar-height) - 1px);
+    margin-right: 1px;
   }
 
   .rail-body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-md) var(--space-lg) var(--space-lg);
+    padding: var(--rail-inset) var(--rail-inset) var(--space-2xs);
     scrollbar-width: thin;
   }
 
   .rail-section {
-    padding-bottom: var(--space-md);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
+    padding-bottom: var(--space-sm);
   }
 
   .rail-section + .rail-section {
-    padding-top: var(--space-md);
+    padding-top: var(--space-lg);
+    border-top: 1px solid var(--color-rule);
   }
 
   .section-head {
@@ -1270,7 +1310,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: var(--space-xs);
-    margin-bottom: var(--space-xs);
+    margin-bottom: var(--space-lg);
   }
 
   h2 {
@@ -1284,8 +1324,8 @@
   }
 
   .section-count {
-    font-family: var(--font-outlier);
-    font-size: var(--text-xs);
+    margin-right: auto;
+    font-size: var(--text-md);
     color: var(--color-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -1299,18 +1339,17 @@
     color: var(--color-muted);
   }
 
-  .select,
   .text-input,
   .coord-input,
   .center-input {
     min-width: 0;
-    height: 40px;
-    border: 1px solid var(--color-muted);
+    height: 2.625rem;
+    border: 1px solid var(--color-rule-2);
     border-radius: var(--radius-pill);
-    background: var(--color-sheet);
+    background: var(--color-paper-2);
     color: var(--color-ink);
     font-family: var(--font-outlier);
-    font-size: var(--text-xs);
+    font-size: var(--text-md);
     font-variant-numeric: tabular-nums;
     outline: 2px solid transparent;
     outline-offset: -3px;
@@ -1319,26 +1358,16 @@
       border-color var(--dur-micro) var(--ease-out);
   }
 
-  .select {
-    width: 100%;
-    padding: 0 var(--space-xs);
-    font-family: var(--font-body);
-    font-size: var(--text-sm);
-    margin-bottom: var(--space-2xs);
-  }
-
   .text-input {
     padding: 0 var(--space-xs);
   }
 
-  .select:hover,
   .text-input:hover,
   .coord-input:hover,
   .center-input:hover {
-    background: color-mix(in oklab, var(--color-paper-3) 25%, var(--color-sheet));
+    border-color: var(--color-ink-2);
   }
 
-  .select:focus-visible,
   .text-input:focus-visible,
   .coord-input:focus-visible,
   .center-input:focus-visible {
@@ -1363,7 +1392,7 @@
     margin-top: var(--space-sm);
     padding: 0 var(--space-3xs) var(--space-2xs);
     border-bottom: var(--rule-hair) solid var(--color-rule);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--color-muted);
     font-family: var(--font-outlier);
   }
@@ -1373,11 +1402,10 @@
   }
 
   .points-list {
-    max-height: 18rem;
+    max-height: max(16rem, 42dvh);
     overflow-y: auto;
     overflow-x: hidden;
-    scrollbar-gutter: stable;
-    scrollbar-width: auto;
+    scrollbar-width: thin;
     scrollbar-color: var(--color-muted) var(--color-paper-3);
   }
 
@@ -1396,21 +1424,21 @@
 
   .point-row {
     padding: var(--space-2xs) 0;
-    border-bottom: var(--rule-hair) solid var(--color-rule);
   }
 
   .point-id {
-    font-family: var(--font-outlier);
-    font-size: 12px;
+    font-weight: 550;
+    font-size: var(--text-xs);
     color: var(--color-muted);
     font-variant-numeric: tabular-nums;
   }
 
   .coord-input {
     width: 100%;
-    padding: 0 var(--space-2xs);
-    text-align: right;
-    font-size: var(--text-xs);
+    padding: 0 0.2rem;
+    text-align: center;
+    font-size: var(--text-sm);
+    font-weight: 550;
   }
 
   .icon-btn {
@@ -1433,15 +1461,9 @@
       color var(--dur-micro) var(--ease-out);
   }
 
-  .icon-btn::before {
-    content: "";
-    position: absolute;
-    inset: -6px;
-  }
-
   .icon-btn:hover {
-    background: var(--color-sheet);
-    color: var(--color-ink);
+    background: var(--color-paper-3);
+    color: var(--color-error);
   }
 
   .icon-btn:active {
@@ -1456,45 +1478,60 @@
   .inline-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-md);
-    margin-top: var(--space-xs);
+    justify-content: space-between;
+    gap: var(--space-xs);
+    margin: var(--space-sm) 0;
+  }
+
+  .inline-actions .btn {
+    font-size: var(--text-xs);
+    padding-inline: var(--space-xs);
   }
 
   .k-row {
     display: flex;
     align-items: center;
     gap: var(--space-xs);
+    justify-content: space-between;
+    line-height: 1.25;
   }
 
-  .k-row .field-label {
-    margin: 0;
+  .k-row label {
+    font-size: var(--text-title);
+    font-weight: 650;
+    letter-spacing: var(--tracking-display);
   }
 
   .k-input {
-    width: 4rem;
-    text-align: right;
+    height: 2.25rem;
+    width: 3.25rem;
+    text-align: center;
+    font-weight: 600;
+    background: var(--color-paper);
   }
 
   .k-range {
-    font-family: var(--font-outlier);
-    font-size: 12px;
+    display: block;
+    font-size: var(--text-xs);
     color: var(--color-muted);
-    font-variant-numeric: tabular-nums;
+    margin-top: var(--space-2xs);
   }
 
-  .rail-actions {
-    padding-top: var(--space-md);
+  .stepper button {
+    color: var(--color-ink);
   }
 
-  .rail-section + .rail-actions {
-    padding-top: var(--space-md);
+  .stepper button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 40px;
+    gap: var(--space-xs);
+    min-height: 2.6rem;
     padding: 0 var(--space-md);
     border: 1px solid var(--color-ink);
     border-radius: var(--radius-pill);
@@ -1502,7 +1539,7 @@
     color: var(--color-ink);
     font-family: var(--font-display);
     font-size: var(--text-sm);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1.15;
     white-space: nowrap;
     text-decoration: none;
@@ -1515,7 +1552,7 @@
   }
 
   .btn:hover {
-    background: var(--color-sheet);
+    background: var(--color-paper-3);
   }
 
   .btn:active {
@@ -1545,12 +1582,8 @@
   }
 
   .btn--quiet {
-    border-color: var(--color-rule-2);
+    border-color: var(--color-rule);
     color: var(--color-ink-2);
-  }
-
-  .btn--quiet:hover {
-    background: var(--color-sheet);
   }
 
   .btn--text {
@@ -1558,11 +1591,8 @@
     min-height: 36px;
     padding: 0;
     border-color: transparent;
-    color: var(--color-ink-2);
+    color: var(--color-muted);
     font-size: var(--text-sm);
-    text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-decoration-thickness: 1px;
     text-underline-offset: 0.16em;
   }
 
@@ -1575,26 +1605,7 @@
   .btn--text:hover {
     background: transparent;
     color: var(--color-ink);
-    text-decoration-thickness: 2px;
-  }
-
-  .btn--block {
-    width: 100%;
-  }
-
-  .btn--topbar {
-    min-height: 36px;
-    border-color: color-mix(in oklab, var(--color-sheet) 38%, transparent);
-    color: var(--color-sheet);
-    font-size: var(--text-sm);
-  }
-
-  .btn--topbar:hover {
-    background: color-mix(in oklab, var(--color-sheet) 10%, transparent);
-  }
-
-  .btn--topbar:focus-visible {
-    outline-color: var(--color-sheet);
+    text-decoration: underline;
   }
 
   .field-error {
@@ -1618,7 +1629,8 @@
   .seg {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px;
+    gap: var(--space-xs);
+    min-width: 0;
     margin: var(--space-2xs) 0 0;
     padding: 0;
     border: 0;
@@ -1644,10 +1656,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 40px;
+    min-height: 2.8rem;
     padding: var(--space-3xs) var(--space-xs);
     border: 1px solid var(--color-rule);
-    background: transparent;
+    border-radius: var(--radius-pill);
+    background: var(--color-paper-2);
     color: var(--color-ink-2);
     font-family: var(--font-display);
     font-size: var(--text-xs);
@@ -1657,22 +1670,6 @@
     transition:
       background-color var(--dur-micro) var(--ease-out),
       color var(--dur-micro) var(--ease-out);
-  }
-
-  .seg label:first-of-type {
-    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-  }
-
-  .seg label:nth-of-type(2) {
-    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-  }
-
-  .seg label:nth-of-type(3) {
-    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
-  }
-
-  .seg label:last-of-type {
-    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   }
 
   .seg input:checked + label {
@@ -1694,7 +1691,7 @@
   .center-list {
     display: grid;
     gap: var(--space-2xs);
-    margin-top: var(--space-sm);
+    margin-top: var(--space-lg);
   }
 
   .center-row {
@@ -1706,8 +1703,7 @@
     border-top: var(--rule-hair) solid var(--color-rule);
   }
 
-  .cluster-swatch,
-  .legend-swatch {
+  .cluster-swatch {
     width: 9px;
     height: 9px;
     flex: 0 0 auto;
@@ -1718,7 +1714,7 @@
   .center-id {
     width: 1.7rem;
     font-family: var(--font-outlier);
-    font-size: 12px;
+    font-size: var(--text-sm);
     font-weight: 500;
     color: var(--color-ink-2);
   }
@@ -1732,44 +1728,31 @@
   }
 
   .center-input {
-    width: 3.8rem;
+    width: 4.25rem;
+    flex-grow: 1;
     padding: 0 var(--space-2xs);
-    text-align: right;
   }
 
   .center-origin {
     font-family: var(--font-outlier);
-    font-size: 12px;
-    color: var(--color-muted);
-  }
-
-  .iteration-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-2xs) var(--space-xs);
-    padding-bottom: var(--space-sm);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
-  }
-
-  .status-label,
-  .status-of {
     font-size: var(--text-xs);
     color: var(--color-muted);
   }
 
-  .status-number {
-    font-family: var(--font-outlier);
-    font-size: var(--text-2xl);
-    font-weight: 500;
-    line-height: 1;
-    color: var(--color-ink);
-    font-variant-numeric: tabular-nums;
+  .iteration-status {
+    padding-bottom: var(--space-sm);
+    border-bottom: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .iteration-status p {
+    margin-top: var(--space-xs);
+    font-size: var(--text-sm);
+    color: var(--color-muted);
   }
 
   .step-track {
     list-style: none;
-    margin: var(--space-md) 0 0;
+    margin: var(--space-lg) 0;
     padding: 0;
     display: grid;
     gap: var(--space-xs);
@@ -1779,19 +1762,19 @@
     display: flex;
     align-items: center;
     gap: var(--space-xs);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     color: var(--color-muted);
   }
 
   .step-marker {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 1.8rem;
+    height: 1.8rem;
     border: 1px solid var(--color-rule);
     border-radius: 50%;
     font-family: var(--font-outlier);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--color-muted);
   }
 
@@ -1814,25 +1797,31 @@
   .stage-column {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-lg);
+    padding: var(--rail-inset) var(--gutter) var(--space-xl);
     min-width: 0;
   }
 
   .panel {
-    background: var(--color-sheet);
-    border-top: var(--rule-bar) solid var(--color-ink);
-    padding: var(--space-lg);
     min-width: 0;
   }
 
   .panel-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-sm);
-    padding-bottom: var(--space-sm);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
+    margin-bottom: var(--space-lg);
+  }
+
+  .plot-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm) var(--space-lg);
+  }
+
+  .calculating .panel-head {
+    margin-bottom: var(--space-sm);
   }
 
   .panel-sub {
@@ -1842,8 +1831,10 @@
   }
 
   .plot-body {
-    padding-top: var(--space-sm);
-    min-height: 18rem;
+    position: relative;
+    border: 1px solid var(--color-rule);
+    border-radius: 12px;
+    overflow: hidden;
   }
 
   .plot-empty {
@@ -1855,92 +1846,51 @@
   .check-control {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2xs);
+    gap: var(--space-xs);
     font-size: var(--text-xs);
-    color: var(--color-muted);
+    color: var(--color-ink-2);
     cursor: pointer;
   }
 
   .check-control input {
-    width: 17px;
-    height: 17px;
-    accent-color: var(--color-accent);
+    appearance: none;
+    width: 2.25rem;
+    height: 1.25rem;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid var(--color-rule-2);
+    background: var(--color-paper-3);
+    border-radius: 1rem;
     cursor: pointer;
   }
 
-  .cluster-legend {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
-    border-top: var(--rule-hair) solid var(--color-rule);
-    margin-top: var(--space-sm);
+  .check-control input::before {
+    display: block;
+    content: "";
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--color-ink);
+    transition: transform var(--dur-short) var(--ease-out);
   }
 
-  .legend-item {
-    display: grid;
-    grid-template-columns: 10px auto 1fr auto;
-    align-items: baseline;
-    gap: var(--space-2xs) var(--space-xs);
-    padding: var(--space-xs) var(--space-sm) var(--space-xs) 0;
-    border-bottom: var(--rule-hair) solid var(--color-rule);
-    font-size: var(--text-xs);
-    min-width: 0;
+  .check-control input:checked {
+    background: var(--color-ink);
+    border-color: var(--color-ink);
   }
 
-  .legend-name {
-    font-weight: 500;
-    color: var(--color-ink);
+  .check-control input:checked::before {
+    transform: translateX(1rem);
+    background: var(--color-paper);
   }
 
-  .legend-coord {
-    font-family: var(--font-outlier);
-    font-size: 12px;
-    color: var(--color-ink-2);
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-
-  .legend-count {
-    font-size: 12px;
-    color: var(--color-muted);
-    white-space: nowrap;
-  }
-
-  .legend-members {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 2px;
-    padding-top: var(--space-3xs);
-    font-family: var(--font-outlier);
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--color-ink-2);
-    overflow-wrap: normal;
-  }
-
-  .legend-members-label {
-    margin-right: var(--space-3xs);
-    font-family: var(--font-body);
-    color: var(--color-muted);
-  }
-
-  .legend-point {
-    white-space: nowrap;
-  }
-
-  .legend-separator {
-    white-space: pre;
+  @media (forced-colors: active) {
+    .check-control input { appearance: auto; }
+    .check-control input::before { display: none; }
   }
 
   .plot-state {
-    display: grid;
-    gap: var(--space-2xs);
-    margin-top: var(--space-sm);
-    padding: var(--space-xs) var(--space-sm);
-    background: color-mix(in oklab, var(--color-accent) 5%, var(--color-sheet));
-    border-top: var(--rule-hair) solid var(--color-rule);
-    border-bottom: var(--rule-hair) solid var(--color-rule);
+    margin-bottom: var(--space-sm);
     font-size: var(--text-xs);
     line-height: 1.45;
     color: var(--color-ink-2);
@@ -1948,6 +1898,7 @@
 
   .plot-state strong {
     color: var(--color-ink);
+    margin-right: var(--space-2xs);
   }
 
   .vector-view {
@@ -1987,8 +1938,9 @@
   .vector-name {
     min-width: 2rem;
     font-family: var(--font-outlier);
-    font-size: 12px;
-    color: var(--color-ink-2);
+    font-size: var(--text-xs);
+    font-weight: 650;
+    color: var(--cluster, var(--color-ink-2));
   }
 
   .mono {
@@ -2014,24 +1966,27 @@
   }
 
   .paste-panel {
-    margin-top: var(--space-sm);
-    padding-top: var(--space-xs);
+    margin-top: var(--space-lg);
+    padding-top: var(--space-sm);
     border-top: var(--rule-hair) solid var(--color-rule);
   }
 
   .paste-panel summary {
-    width: fit-content;
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-height: 2.5rem;
     cursor: pointer;
     font-size: var(--text-xs);
     color: var(--color-ink-2);
-    text-decoration: underline;
-    text-decoration-color: var(--color-accent);
-    text-underline-offset: 0.16em;
+    font-weight: 550;
   }
 
-  .paste-panel summary:focus-visible {
-    outline: 2px solid var(--color-focus);
-    outline-offset: 2px;
+  .paste-panel summary::-webkit-details-marker { display: none; }
+  .paste-panel summary svg:last-child { margin-left: auto; }
+  .paste-panel[open] summary svg:last-child { transform: rotate(180deg); }
+  .paste-panel[open] summary {
+    margin-bottom: var(--space-sm);
   }
 
   .paste-area {
@@ -2078,14 +2033,14 @@
     padding: var(--space-lg);
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 0;
-    border-top: var(--rule-bar) solid var(--color-ink);
+    border: 1px solid var(--color-rule-2);
+    border-radius: 12px;
     background: var(--color-sheet);
     color: var(--color-ink);
   }
 
   .help-dialog::backdrop {
-    background: color-mix(in oklab, var(--color-ink) 58%, transparent);
+    background: rgb(0 0 0 / 65%);
   }
 
   .help-head {
@@ -2122,40 +2077,18 @@
 
   .action-dock {
     flex: 0 0 auto;
-    background: var(--color-paper-2);
-    border-top: var(--rule-bar) solid var(--color-ink);
+    background: var(--color-paper);
   }
 
   .action-dock-inner {
     display: grid;
     gap: var(--space-xs);
-    padding: var(--space-sm) var(--space-lg);
-  }
-
-  .action-dock-copy {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-    font-size: 12px;
-    color: var(--color-muted);
-  }
-
-  .action-dock-copy strong {
-    font-family: var(--font-outlier);
-    font-weight: 400;
-    line-height: 1.4;
-    color: var(--color-ink-2);
-    overflow-wrap: anywhere;
-  }
-
-  .action-dock-copy .dock-alert {
-    font-family: var(--font-body);
-    color: var(--color-error-ink);
+    padding: var(--space-md) var(--rail-inset) var(--rail-inset);
   }
 
   .action-dock-controls {
     display: grid;
-    gap: var(--space-2xs);
+    gap: var(--space-xs);
   }
 
   .action-dock-controls .btn {
@@ -2163,38 +2096,56 @@
   }
 
   .action-dock-primary {
-    min-height: 44px;
+    min-height: 3rem;
+    font-size: var(--text-md);
+    font-weight: 700;
   }
 
-  @media (min-width: 62.01rem) {
+  .action-dock-primary svg {
+    transition: transform var(--dur-short) var(--ease-out);
+  }
+
+  .action-dock-primary:hover svg { transform: translateX(3px); }
+
+  @media (min-width: 22rem) {
     .points-list--1d {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: var(--space-sm);
+      column-gap: var(--space-lg);
     }
 
     .points-list--1d .point-row {
-      grid-template-columns: 1.4rem minmax(0, 1fr) 1.75rem;
+      grid-template-columns: 1.8rem minmax(0, 1fr) 2rem;
     }
   }
 
-  @media (max-width: 75rem) {
-    .workspace {
-      grid-template-columns: 19rem minmax(0, 1fr);
-    }
+  @media (max-width: 70rem) {
+    .topbar-inner { grid-template-columns: 1fr auto auto; }
+    .phase-nav li + li::before { width: 1rem; margin-inline: 0.25rem 0; }
+    .app-shell { --rail-width: 21rem; }
   }
 
-  @media (max-width: 62rem) {
+  @media (min-width: 59.01rem) and (max-height: 50rem) {
+    .rail-body, .stage-column { padding-top: var(--space-md); }
+    .section-head, .dimensions { margin-bottom: var(--space-sm); }
+    .rail-section { padding-bottom: var(--space-xs); }
+    .rail-section + .rail-section { padding-top: var(--space-sm); }
+    .point-row { padding-block: 2px; }
+    .paste-panel { margin-top: var(--space-sm); padding-top: var(--space-2xs); }
+    .action-dock-inner { padding-block: var(--space-sm); }
+  }
+
+  @media (max-width: 59rem) {
     .app-shell {
-      padding-bottom: calc(8rem + env(safe-area-inset-bottom));
+      padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+      --rail-inset: var(--gutter);
     }
 
-    .btn--topbar {
-      margin-left: auto;
-    }
+    .workspace::before { display: none; }
 
     .workspace {
       grid-template-columns: minmax(0, 1fr);
+      align-content: start;
     }
 
     .rail {
@@ -2202,12 +2153,26 @@
       display: block;
       max-height: none;
       overflow: visible;
+      border-bottom: 1px solid var(--color-rule);
+      margin: 0;
     }
 
     .rail-body {
       overflow: visible;
-      padding: var(--space-md) var(--space-lg) var(--space-lg);
+      padding: var(--space-md) var(--gutter) var(--space-xs);
     }
+
+    .run-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
+      padding-bottom: 0;
+    }
+
+    .iteration-status { padding: 0; border: 0; }
+    .step-track { display: none; }
 
     .points-list {
       max-height: none;
@@ -2222,6 +2187,7 @@
       bottom: 0;
       z-index: var(--z-sticky);
       background: var(--color-sheet);
+      border-top: 1px solid var(--color-rule);
     }
 
     .action-dock-inner {
@@ -2236,26 +2202,6 @@
       padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom));
     }
 
-    .action-dock-copy {
-      display: flex;
-      flex: 1 0 100%;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: var(--space-sm);
-    }
-
-    .action-dock-copy strong {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .action-dock-copy .dock-alert {
-      overflow: visible;
-      text-overflow: clip;
-      white-space: normal;
-    }
-
     .action-dock-controls {
       display: flex;
       width: 100%;
@@ -2266,27 +2212,27 @@
       flex: 1 1 auto;
       white-space: normal;
       padding-inline: var(--space-xs);
+      font-size: var(--text-sm);
     }
   }
 
-  @media (max-width: 48rem) {
+  @media (max-width: 54rem) {
     .topbar-inner {
-      align-items: flex-start;
+      grid-template-columns: 1fr auto;
+      gap: var(--space-sm) var(--space-xs);
+      padding-block: var(--space-sm);
     }
 
     .phase-nav {
-      order: 3;
-      width: 100%;
-      overflow-x: auto;
+      grid-column: 1 / -1;
+      grid-row: 2;
     }
 
     .phase-nav ol {
-      gap: var(--space-sm);
+      justify-content: space-between;
     }
 
-    .panel {
-      padding: var(--space-md);
-    }
+    .phase-nav li + li::before { display: none; }
 
     .vector-columns {
       grid-template-columns: minmax(0, 1fr);
@@ -2295,7 +2241,6 @@
   }
 
   @media (pointer: coarse) {
-    .select,
     .text-input,
     .coord-input,
     .center-input,
@@ -2308,20 +2253,22 @@
       min-height: 44px;
     }
 
-    .check-control input {
-      width: 22px;
-      height: 22px;
-    }
+    .dimensions button, .utilities button { min-height: 2.5rem; }
   }
 
   @media (max-width: 30rem) {
+    .help-trigger span, .action-dock-controls svg { display: none; }
+    .utilities { gap: 2px; }
+    .utilities button { min-width: 2rem; padding: 4px; }
+    .brand-link { gap: 5px; }
+    .brand-link svg { width: 25px; }
+    .brand-link h1 { font-size: clamp(0.94rem, 4.8vw, 1.25rem); }
+    .phase-nav li { gap: 4px; font-size: 0.8125rem; }
+    .phase-number { width: 1.25rem; height: 1.25rem; font-size: 0.75rem; }
+    .points-list--1d { column-gap: var(--space-xs); }
     .points-head,
     .point-row {
       grid-template-columns: 1.8rem repeat(var(--dims), minmax(0, 1fr)) 2rem;
-    }
-
-    .coord-input {
-      font-size: 12px;
     }
   }
 </style>

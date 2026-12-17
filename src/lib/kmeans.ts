@@ -103,15 +103,19 @@ function sumTerms(terms: DistanceTerm[]): number {
   return terms.reduce((sum, term) => sum + term.squared, 0);
 }
 
-function atMinimum(cell: DistanceCell, minimum: number): boolean {
-  if (cell.value === minimum) return true;
-  if (minimum === 0) return false;
+function distanceTolerance(terms: DistanceTerm[]): number {
   // Subtracting nearby decimals (e.g. 10.2 − 10.1) loses precision before squaring.
-  const scale = cell.terms.reduce((sum, { a, b, diff, squared }) => {
+  const scale = terms.reduce((sum, { a, b, diff, squared }) => {
     if (Number.isSafeInteger(a) && Number.isSafeInteger(b)) return sum + squared;
     return sum + (Math.abs(a) + Math.abs(b)) * Math.abs(diff);
   }, 0);
-  return cell.value - minimum <= 4 * Number.EPSILON * scale;
+  return 4 * Number.EPSILON * scale;
+}
+
+function atMinimum(cell: DistanceCell, minimum: number): boolean {
+  if (cell.value === minimum) return true;
+  if (minimum === 0) return false;
+  return cell.value - minimum <= distanceTolerance(cell.terms);
 }
 
 export function assignPoints(points: Point[], centers: Point[], iteration = 1): AssignmentResult {
@@ -233,6 +237,10 @@ export function formatNumber(value: number): string {
 
 export function isRounded(value: number): boolean {
   return !nearlyEqual(value, displayValue(value));
+}
+
+export function isDistanceRounded(value: number, terms: DistanceTerm[]): boolean {
+  return Math.abs(value - displayValue(value)) > distanceTolerance(terms);
 }
 
 export function formatInputNumber(value: number): string {

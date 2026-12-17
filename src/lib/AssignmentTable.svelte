@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AssignmentResult, DistanceCell } from './kmeans';
-  import { formatCoord, formatNumber, isRounded } from './kmeans';
+  import { formatCoord, formatNumber, isDistanceRounded, isRounded } from './kmeans';
   import { clusterColor } from './palette';
   import MathFormula from './MathFormula.svelte';
   import { distanceFormulaTex } from './tex';
@@ -19,8 +19,9 @@
   }
 
   function arithmetic(cell: DistanceCell): string {
-    const rounded = cell.terms.some(({ a, b, squared }) => isRounded(a) || isRounded(b) || isRounded(squared));
-    const total = `${rounded || isRounded(cell.value) ? '≈' : '='} ${formatNumber(cell.value)}`;
+    const rounded = cell.terms.some((term) =>
+      isRounded(term.a) || isRounded(term.b) || isDistanceRounded(term.squared, [term]));
+    const total = `${rounded || isDistanceRounded(cell.value, cell.terms) ? '≈' : '='} ${formatNumber(cell.value)}`;
     if (cell.terms.length === 1) return total;
     return `${rounded ? '≈' : '='} ${cell.terms.map((term) => formatNumber(term.squared)).join(' + ')} ${total}`;
   }
@@ -30,11 +31,9 @@
   <MathFormula tex={distanceFormulaTex(result.centers[0]?.length ?? 1)} />
 </p>
 
-<p class="table-hint">Die Tabelle ist breit: bei schmalem Fenster seitlich scrollen.</p>
-
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="table-scroll" tabindex="0" role="region" aria-label={label}>
-  <table>
+  <table class:one-dimensional={result.centers[0].length === 1}>
     <caption class="visually-hidden">{label}</caption>
     <thead>
       <tr>
@@ -144,7 +143,7 @@
     border-collapse: separate;
     border-spacing: 0;
     font-family: var(--font-outlier);
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
     line-height: 1.4;
   }
@@ -172,7 +171,7 @@
     margin-top: var(--space-3xs);
     color: var(--color-muted);
     font-family: var(--font-outlier);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   .swatch {
@@ -196,6 +195,7 @@
     left: 0;
     z-index: 1;
     min-width: 6.5rem;
+    text-align: left;
     background: var(--color-sheet);
   }
 
@@ -213,11 +213,18 @@
     display: block;
     margin-top: var(--space-3xs);
     color: var(--color-muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   td {
-    min-width: 10.75rem;
+    min-width: 10rem;
+  }
+
+  .one-dimensional .formula, .one-dimensional .arithmetic,
+  .one-dimensional .point-name, .one-dimensional .point-coord,
+  .one-dimensional .center-coord {
+    display: inline;
+    margin: 0;
   }
 
   td.is-min {
@@ -225,8 +232,9 @@
   }
 
   td.is-chosen {
-    background: color-mix(in oklab, var(--cluster) 11%, var(--color-sheet));
-    box-shadow: inset 0 0 0 1px var(--cluster);
+    background: color-mix(in srgb, var(--cluster) 16%, var(--color-sheet));
+    outline: 2px solid var(--cluster);
+    outline-offset: -2px;
   }
 
   .formula {
@@ -239,7 +247,7 @@
     display: block;
     margin-top: var(--space-3xs);
     color: var(--color-ink);
-    font-weight: 500;
+    font-weight: 650;
   }
 
   .min-tag {
@@ -249,7 +257,7 @@
     border: 1px solid var(--color-rule-2);
     border-radius: 2px;
     font-family: var(--font-body);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.4;
     color: var(--color-ink-2);
   }
@@ -258,19 +266,6 @@
     margin-top: var(--space-sm);
     font-size: var(--text-xs);
     color: var(--color-muted);
-  }
-
-  .table-hint {
-    display: none;
-    margin-bottom: var(--space-xs);
-    font-size: var(--text-xs);
-    color: var(--color-muted);
-  }
-
-  @media (min-width: 48.01rem) and (max-width: 75rem) {
-    .table-hint {
-      display: block;
-    }
   }
 
   .mobile-cards {
@@ -304,10 +299,6 @@
       font-size: var(--text-sm);
     }
 
-    .mobile-card-head .point-coord {
-      font-size: 12px;
-    }
-
     .mobile-choice {
       display: flex;
       align-items: center;
@@ -316,7 +307,7 @@
       padding-top: var(--space-2xs);
       border-top: var(--rule-hair) solid var(--color-rule);
       font-family: var(--font-outlier);
-      font-size: 12px;
+      font-size: var(--text-xs);
       font-weight: 500;
       color: var(--color-ink);
     }
@@ -329,7 +320,7 @@
 
     .mobile-option {
       display: grid;
-      grid-template-columns: 4.25rem minmax(0, 1fr);
+      grid-template-columns: 3rem minmax(0, 1fr);
       column-gap: var(--space-xs);
       align-items: baseline;
       padding: var(--space-xs);
@@ -341,8 +332,9 @@
     }
 
     .mobile-option.is-chosen {
-      background: color-mix(in oklab, var(--cluster) 11%, var(--color-sheet));
-      box-shadow: inset 0 0 0 1px var(--cluster);
+      background: color-mix(in srgb, var(--cluster) 16%, var(--color-sheet));
+      outline: 2px solid var(--cluster);
+      outline-offset: -2px;
     }
 
     .mobile-option-head {
@@ -358,7 +350,7 @@
     .mobile-option .formula,
     .mobile-option .arithmetic {
       grid-column: 2;
-      font-size: 12px;
+      font-size: var(--text-xs);
     }
 
     .mobile-option .min-tag {
